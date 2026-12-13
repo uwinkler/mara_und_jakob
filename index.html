@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mara &amp; Jakob – Lernspiele</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎒</text></svg>">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main>
+  <h1>🎒 Lernspiele</h1>
+  <p class="muted">Üben für die Schule – kurz, bunt und mit Sternen. Wer spielt?</p>
+  <div id="spieler" class="chips"></div>
+
+  <h2>Technik &amp; Computer</h2>
+  <div class="grid">
+    <a class="card tile" href="maschinen/">
+      <div class="emoji">⚙️</div>
+      <h3>Maschinen-Detektiv</h3>
+      <div class="muted small">Kraft-, Transport-, Arbeits- oder Informationsmaschine? Dazu: die fünf Funktionselemente und Lernkarten.</div>
+      <p class="small" id="stand-maschinen"></p>
+    </a>
+  </div>
+
+  <h2>Mathe</h2>
+  <div class="grid">
+    <div class="card tile soon">
+      <div class="emoji">➗</div>
+      <h3>Brüche &amp; Dezimalzahlen</h3>
+      <span class="badge">kommt bald</span>
+    </div>
+  </div>
+
+  <h2>Englisch</h2>
+  <div class="grid">
+    <div class="card tile soon">
+      <div class="emoji">🇬🇧</div>
+      <h3>Vokabeln</h3>
+      <span class="badge">kommt bald</span>
+    </div>
+  </div>
+
+  <p class="muted small" style="margin-top:3em">Der Fortschritt wird in diesem Browser gespeichert.</p>
+</main>
+<script src="assets/fortschritt.js"></script>
+<script>
+  const zeigeStand = () => {
+    const s = Fortschritt.laden("maschinen");
+    const sterne = Object.values(s.sterne || {}).reduce((a, b) => a + b, 0);
+    document.getElementById("stand-maschinen").textContent =
+      Fortschritt.spieler() ? `⭐ ${sterne} Sterne gesammelt` : "";
+  };
+  Fortschritt.spielerWahl(document.getElementById("spieler"), zeigeStand);
+  zeigeStand();
+</script>
+</body>
+</html>

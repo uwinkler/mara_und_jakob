@@ -22,3 +22,13 @@ maschinen/            Maschinen-Detektiv (Technik & Computer, Klasse 6)
 
 `maschinen/daten.js` wird aus `../maschine/daten.json` erzeugt (dort: `make web`).
 Dieselben Daten nutzen das Typst-Arbeitsblatt und die Lernkarten.
+
+## Fortschritt auf dem Server
+
+Mara und Jakob melden sich einmal pro Gerät mit ihrem Geheimwort an. Danach wird der Spielstand
+zusätzlich auf julie gespeichert (PocketBase, `/root/lernspiele`, https://lernen.juliejulie.duckdns.org)
+und auf allen Geräten abgeglichen – der neuere Stand gewinnt. Als Gast oder ohne Netz bleibt alles im Browser.
+
+- Nach außen offen sind nur Login (`kinder`) und die eigenen Spielstände (`spielstaende`); CORS nur für uwinkler.github.io.
+- Admin-Oberfläche: `ssh -L 8090:localhost:8090 julie`, dann http://localhost:8090/_/
+- Geheimwörter und Admin-Zugang: `ssh julie sudo cat /root/lernspiele/zugang.txt`

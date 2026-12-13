@@ -81,6 +81,21 @@
     }, 1200);
   }
 
+  let sendetSitzungen = false;
+  async function sitzungenSenden(name) {
+    if (sendetSitzungen || !konto(name)) return;
+    sendetSitzungen = true;
+    try {
+      let ausgang = lies(`ausgang:${name}`, []);
+      while (ausgang.length) {
+        await api("POST", "/collections/sitzungen/records", { kind: konto(name).id, ...ausgang[0] }, name);
+        ausgang = lies(`ausgang:${name}`, []).slice(1);
+        schreib(`ausgang:${name}`, ausgang);
+      }
+    } catch (e) { /* später erneut */ }
+    sendetSitzungen = false;
+  }
+
   // ---------- öffentliche Schnittstelle ----------
   const Fortschritt = {
     alleSpieler: SPIELER,
@@ -96,9 +111,21 @@
     },
     zuruecksetzen(spiel) { this.speichern(spiel, {}); },
 
+    // Eine gespielte Runde melden (für die Eltern-Übersicht). Ohne Netz wird sie
+    // zwischengespeichert und beim nächsten Mal nachgeschickt.
+    sitzung(spiel, daten) {
+      const name = this.spieler();
+      if (!this.angemeldet(name)) return;
+      const ausgang = lies(`ausgang:${name}`, []);
+      ausgang.push({ spiel, ...daten });
+      schreib(`ausgang:${name}`, ausgang.slice(-100));
+      sitzungenSenden(name);
+    },
+
     async sync(spiel, neuZeichnen) {
       const name = this.spieler();
       if (!this.angemeldet(name)) { setzeStatus("lokal"); return; }
+      sitzungenSenden(name);
       try {
         const rec = await holeDatensatz(name, spiel);
         const lokal = lies(`stand:${name}:${spiel}`, {});

@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eltern-Übersicht</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+  <link rel="stylesheet" href="../assets/style.css">
+  <style>
+    main { max-width: 1100px; }
+    .login { max-width: 360px; margin: 40px auto; display: flex; flex-direction: column; gap: 10px; }
+    input { font: inherit; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+    .kinder { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-top: 14px; }
+    .kopf { display: flex; align-items: center; gap: 10px; }
+    .kopf .emoji { font-size: 2rem; }
+    .kopf h2 { margin: 0; }
+    .aktiv { font-size: .85rem; padding: 2px 10px; border-radius: 99px; background: var(--line); color: var(--muted); }
+    .aktiv.jetzt { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); font-weight: 600; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; }
+    .kpi { background: var(--bg); border-radius: 12px; padding: 8px 10px; }
+    .kpi b { display: block; font-size: 1.35rem; }
+    .kpi span { font-size: .78rem; color: var(--muted); }
+    h3 { font-size: .95rem; margin: 16px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+    .balken { display: flex; align-items: flex-end; gap: 3px; height: 70px; }
+    .balken div { flex: 1; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; opacity: .85; position: relative; }
+    .balken div.leer { background: var(--line); }
+    .tage { display: flex; gap: 3px; font-size: .62rem; color: var(--muted); }
+    .tage span { flex: 1; text-align: center; }
+    .modi { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 12px; font-size: .92rem; align-items: center; }
+    .quote { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; text-align: right; }
+    .schwach { display: flex; flex-wrap: wrap; gap: 6px; }
+    .schwach span { font-size: .85rem; padding: 3px 10px; border-radius: 99px; background: color-mix(in srgb, var(--bad) 12%, transparent); }
+    .faecher { display: flex; gap: 4px; }
+    .faecher div { flex: 1; text-align: center; padding: 4px 0; border-radius: 8px; background: var(--bg); font-size: .75rem; color: var(--muted); }
+    .faecher b { display: block; font-size: 1rem; color: var(--text); }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .fehlerliste { color: var(--muted); font-size: .78rem; }
+    .leer-hinweis { color: var(--muted); font-size: .9rem; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="topbar">
+    <a class="back" href="../">← Lernspiele</a>
+    <div class="chips" id="werkzeuge" hidden>
+      <span class="small muted" id="stand"></span>
+      <button class="chip" id="neu">↻ Aktualisieren</button>
+      <button class="chip" id="abmelden">Abmelden</button>
+    </div>
+  </div>
+  <h1>📊 Eltern-Übersicht</h1>
+  <div id="app"></div>
+</main>
+<script>
+(function () {
+  const API = "https://lernen.juliejulie.duckdns.org/api";
+  const KEY = "muj:eltern";
+  const app = document.getElementById("app");
+  const ICON = { Mara: "🦊", Jakob: "🦉" };
+  const MODI = { sortieren: "Maschinen sortieren", richtigfalsch: "Stimmt das?", elemente: "Funktionselemente", karten: "Lernkarten" };
+  const SPIELE = { maschinen: "Maschinen-Detektiv" };
+
+  const lies = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
+  const schreib = (v) => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch (e) {} };
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  async function api(pfad, opts = {}) {
+    const k = lies();
+    const res = await fetch(API + pfad, { ...opts, headers: { "Content-Type": "application/json", ...(k ? { Authorization: k.token } : {}) } });
+    if (res.status === 401 || res.status === 403) { schreib(null); zeigeLogin("Bitte neu anmelden."); throw new Error("abgemeldet"); }
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+  }
+  async function alle(collection, query) {
+    let seite = 1, out = [];
+    for (;;) {
+      const d = await api(`/collections/${collection}/records?perPage=500&page=${seite}&${query}`);
+      out = out.concat(d.items);
+      if (seite >= d.totalPages) return out;
+      seite++;
+    }
+  }
+
+  // ---------- Login ----------
+  function zeigeLogin(meldung) {
+    document.getElementById("werkzeuge").hidden = true;
+    app.innerHTML = `<form class="card login">
+      <b>Anmelden</b>
+      <input name="name" placeholder="Name" autocomplete="username" value="Uli">
+      <input name="pw" type="password" placeholder="Passwort" autocomplete="current-password">
+      <button class="primary">Anmelden</button>
+      <div class="small" style="color:var(--bad)">${esc(meldung || "")}</div>
+    </form>`;
+    const f = app.querySelector("form");
+    f.pw.focus();
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        const res = await fetch(API + "/collections/eltern/auth-with-password", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ identity: f.name.value.trim(), password: f.pw.value }),
+        });
+        if (!res.ok) return zeigeLogin("Name oder Passwort stimmt nicht.");
+        const d = await res.json();
+        schreib({ token: d.token });
+        laden();
+      } catch (e) { zeigeLogin("Keine Verbindung zum Server."); }
+    };
+  }
+
+  // ---------- Auswertung ----------
+  const tag = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const minuten = (s) => Math.round(s / 60);
+  function seit(iso) {
+    if (!iso) return "noch nie";
+    const min = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (min < 1) return "gerade eben";
+    if (min < 60) return `vor ${min} Min.`;
+    const h = Math.round(min / 60);
+    if (h < 24) return `vor ${h} Std.`;
+    const t = Math.round(h / 24);
+    return t === 1 ? "gestern" : `vor ${t} Tagen`;
+  }
+  const zeit = (iso) => new Date(iso).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  function lesbar(key) {
+    const [art, ...rest] = key.split(":");
+    const name = rest.join(":");
+    if (art === "karte") return `Karte „${name}“`;
+    return ["art", "rf", "el"].includes(art) ? name : key;
+  }
+
+  function kindKarte(kind, sitzungen, staende) {
+    const heute = tag(new Date());
+    const woche = heute - 6 * 86400000;
+    const s14 = sitzungen.filter((s) => tag(new Date(s.created)) > heute - 14 * 86400000);
+    const heuteS = sitzungen.filter((s) => tag(new Date(s.created)) === heute);
+    const wocheS = sitzungen.filter((s) => tag(new Date(s.created)) >= woche);
+    const summe = (xs, f) => xs.reduce((a, x) => a + (x[f] || 0), 0);
+    const quote = (xs) => { const f = summe(xs, "fragen"); return f ? Math.round((100 * summe(xs, "richtig")) / f) + " %" : "–"; };
+
+    const stand = staende.find((s) => s.spiel === "maschinen");
+    const st = (stand && stand.stand) || {};
+    const zuletzt = [stand && stand.updated, sitzungen[0] && sitzungen[0].created].filter(Boolean).sort().pop();
+    const jetzt = zuletzt && Date.now() - new Date(zuletzt) < 10 * 60000;
+
+    // Balken: Minuten je Tag, 14 Tage
+    const tage = [...Array(14)].map((_, i) => heute - (13 - i) * 86400000);
+    const proTag = tage.map((t) => summe(sitzungen.filter((s) => tag(new Date(s.created)) === t), "dauer_s"));
+    const max = Math.max(60, ...proTag);
+    const balken = proTag.map((sek, i) => `<div class="${sek ? "" : "leer"}" style="height:${Math.max(3, (sek / max) * 100)}%" title="${new Date(tage[i]).toLocaleDateString("de-DE")}: ${minuten(sek)} Min."></div>`).join("");
+    const tagNamen = tage.map((t) => `<span>${"SMDMDFS"[new Date(t).getDay()]}</span>`).join("");
+
+    // Modi: Sterne + Trefferquote (14 Tage)
+    const modiZeilen = Object.entries(MODI).map(([id, n]) => {
+      const xs = s14.filter((s) => s.modus === id);
+      const sterne = id === "karten" ? "" : "★".repeat((st.sterne || {})[id] || 0) + "☆".repeat(3 - ((st.sterne || {})[id] || 0));
+      return `<span>${n}</span><span class="stars" style="color:#f08c00">${sterne}</span><span class="quote">${xs.length ? `${xs.length}× · ${quote(xs)}` : "–"}</span>`;
+    }).join("");
+
+    // Schwachstellen aus dem Spielstand
+    const schwach = Object.entries(st.items || {})
+      .filter(([, v]) => v.f > 0)
+      .map(([k, v]) => ({ k, v, score: v.f - v.r * 0.5 }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score).slice(0, 8)
+      .map((x) => `<span title="${esc(x.k)}">${esc(lesbar(x.k))} <small>${x.v.f}✗ ${x.v.r}✓</small></span>`).join("");
+
+    // Lernkartei
+    const fach = [1, 2, 3, 4, 5].map((n) => Object.values(st.faecher || {}).filter((f) => f === n).length);
+
+    const zeilen = sitzungen.slice(0, 15).map((s) => `<tr>
+      <td>${zeit(s.created)}</td>
+      <td>${esc(MODI[s.modus] || s.modus)}${s.abgebrochen ? ' <span class="muted">(abgebrochen)</span>' : ""}<div class="fehlerliste">${(s.fehler || []).map(lesbar).map(esc).join(", ")}</div></td>
+      <td class="num">${s.richtig}/${s.fragen}</td>
+      <td class="num">${minuten(s.dauer_s) || "<1"} Min.</td></tr>`).join("");
+
+    return `<section class="card">
+      <div class="kopf"><span class="emoji">${ICON[kind.name] || "🙂"}</span><h2>${esc(kind.name)}</h2>
+        <span class="aktiv ${jetzt ? "jetzt" : ""}">${jetzt ? "● spielt gerade" : "zuletzt " + seit(zuletzt)}</span></div>
+      <div class="kpis">
+        <div class="kpi"><b>${heuteS.length} · ${minuten(summe(heuteS, "dauer_s"))} Min.</b><span>heute: Runden · Zeit</span></div>
+        <div class="kpi"><b>${wocheS.length} · ${minuten(summe(wocheS, "dauer_s"))} Min.</b><span>7 Tage: Runden · Zeit</span></div>
+        <div class="kpi"><b>${quote(wocheS)}</b><span>7 Tage: richtig</span></div>
+      </div>
+      <h3>Übungszeit, 14 Tage</h3>
+      <div class="balken">${balken}</div><div class="tage">${tagNamen}</div>
+      <h3>${SPIELE.maschinen}</h3>
+      <div class="modi">${modiZeilen}</div>
+      <h3>Lernkartei (gesehene Karten)</h3>
+      <div class="faecher">${fach.map((c, i) => `<div>Fach ${i + 1}<b>${c}</b></div>`).join("")}</div>
+      <h3>Hier hakt es noch</h3>
+      ${schwach ? `<div class="schwach">${schwach}</div>` : '<div class="leer-hinweis">Noch keine Fehler – oder noch nicht gespielt.</div>'}
+      <h3>Letzte Runden</h3>
+      ${zeilen ? `<table><thead><tr><th>Wann</th><th>Was</th><th>✓</th><th>Dauer</th></tr></thead><tbody>${zeilen}</tbody></table>` : '<div class="leer-hinweis">Noch keine Runde gespielt.</div>'}
+    </section>`;
+  }
+
+  async function laden() {
+    if (!lies()) return zeigeLogin();
+    document.getElementById("werkzeuge").hidden = false;
+    try {
+      const seit30 = new Date(Date.now() - 30 * 86400000).toISOString().replace("T", " ");
+      const [kinder, sitzungen, staende] = await Promise.all([
+        alle("kinder", "sort=name"),
+        alle("sitzungen", `sort=-created&filter=${encodeURIComponent(`created >= "${seit30}"`)}`),
+        alle("spielstaende", ""),
+      ]);
+      app.innerHTML = `<div class="kinder">${kinder.map((k) => kindKarte(k,
+        sitzungen.filter((s) => s.kind === k.id), staende.filter((s) => s.kind === k.id))).join("")}</div>`;
+      document.getElementById("stand").textContent = "Stand " + new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    } catch (e) {
+      if (e.message !== "abgemeldet") app.innerHTML = `<p class="card">Server nicht erreichbar (${esc(e.message)}).</p>`;
+    }
+  }
+
+  document.getElementById("neu").onclick = laden;
+  document.getElementById("abmelden").onclick = () => { schreib(null); zeigeLogin(); };
+  setInterval(() => { if (lies() && document.visibilityState === "visible") laden(); }, 60000);
+  laden();
+})();
+</script>
+</body>
+</html>

@@ -95,13 +95,22 @@
   // ---------- Quiz ----------
   function quiz(modus) {
     const aufgaben = waehle(modus.pool(), RUNDE);
-    let i = 0, punkte = 0;
+    let i = 0, punkte = 0, beantwortet = 0, gemeldet = false;
+    const t0 = new Date(), fehler = [];
+    const melde = (abgebrochen) => {
+      if (gemeldet || beantwortet === 0) return;
+      gemeldet = true;
+      Fortschritt.sitzung(SPIEL, {
+        modus: modus.id, start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
+        fragen: beantwortet, richtig: punkte, abgebrochen, fehler,
+      });
+    };
 
     const zeige = () => {
       const a = aufgaben[i];
       app.innerHTML = "";
       app.append(h(`<div class="leiste"><button class="chip" id="abbruch">✕</button><div class="progress"><div style="width:${(i / RUNDE) * 100}%"></div></div><span class="muted">${i + 1}/${RUNDE}</span></div>`));
-      app.querySelector("#abbruch").onclick = start;
+      app.querySelector("#abbruch").onclick = () => { melde(true); start(); };
       app.append(h(`<div class="card frage"><div class="gross">${a.symbol}</div><div class="wort" style="${a.klein ? "font-size:1.4rem" : ""}">${a.wort}</div><div class="hinweis">${a.hinweis}</div></div>`));
       const ant = h(`<div class="antworten"></div>`);
       const fb = h(`<div class="feedback"></div>`);
@@ -113,7 +122,8 @@
           if (fertig) return;
           fertig = true;
           const ok = o.id === a.richtig;
-          if (ok) punkte++;
+          if (ok) punkte++; else fehler.push(a.key);
+          beantwortet++;
           merke(a.key, ok);
           b.classList.add(ok ? "richtig" : "falsch");
           if (!ok) [...ant.children][a.optionen.findIndex((x) => x.id === a.richtig)].classList.add("richtig");
@@ -130,6 +140,7 @@
     };
 
     const ende = () => {
+      melde(false);
       const s = stand();
       const st = sterneFuer(punkte);
       const neu = st > (s.sterne[modus.id] || 0);
@@ -176,13 +187,22 @@
     const fach = (k) => s.faecher[k.id] || 1;
     // die zehn Karten aus den niedrigsten Fächern
     const stapel = mische(KARTEN).sort((a, b) => fach(a) - fach(b)).slice(0, RUNDE);
-    let i = 0;
+    let i = 0, gewusstZahl = 0, gemeldet = false;
+    const t0 = new Date(), fehler = [];
+    const melde = (abgebrochen) => {
+      if (gemeldet || i === 0) return;
+      gemeldet = true;
+      Fortschritt.sitzung(SPIEL, {
+        modus: "karten", start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
+        fragen: i, richtig: gewusstZahl, abgebrochen, fehler,
+      });
+    };
     const zeige = () => {
       const k = stapel[i];
       let umgedreht = false;
       app.innerHTML = "";
       app.append(h(`<div class="leiste"><button class="chip" id="abbruch">✕</button><div class="progress"><div style="width:${(i / stapel.length) * 100}%"></div></div><span class="muted">${i + 1}/${stapel.length}</span></div>`));
-      app.querySelector("#abbruch").onclick = start;
+      app.querySelector("#abbruch").onclick = () => { melde(true); start(); };
       const karte = h(`<div class="card flip"><div class="seite">Frage · Fach ${fach(k)}</div><div class="text">${k.f}</div><div class="muted small" style="margin-top:12px">Erst laut antworten – dann tippen zum Umdrehen</div></div>`);
       const knoepfe = h(`<div class="chips" style="justify-content:center;margin-top:12px;visibility:hidden"><button id="nein">😕 Wusste ich nicht</button><button class="primary" id="ja">😀 Gewusst!</button></div>`);
       karte.onclick = () => {
@@ -196,8 +216,9 @@
         st.faecher[k.id] = gewusst ? Math.min(5, fach(k) + 1) : 1;
         s.faecher[k.id] = st.faecher[k.id];
         Fortschritt.speichern(SPIEL, st);
+        if (gewusst) gewusstZahl++; else fehler.push("karte:" + k.id);
         i++;
-        i < stapel.length ? zeige() : kartenEnde();
+        if (i < stapel.length) zeige(); else { melde(false); kartenEnde(); }
       };
       knoepfe.querySelector("#ja").onclick = () => bewerte(true);
       knoepfe.querySelector("#nein").onclick = () => bewerte(false);

@@ -42,7 +42,7 @@
     </div>
   </div>
 
-  <p class="muted small" style="margin-top:3em">Der Fortschritt wird in diesem Browser gespeichert.</p>
+  <p class="muted small" style="margin-top:3em">Mit Geheimwort angemeldet, wird der Fortschritt auf allen Geräten gespeichert. Als Gast bleibt er nur in diesem Browser.</p>
 </main>
 <script src="assets/fortschritt.js"></script>
 <script>
@@ -52,8 +52,10 @@
     document.getElementById("stand-maschinen").textContent =
       Fortschritt.spieler() ? `⭐ ${sterne} Sterne gesammelt` : "";
   };
-  Fortschritt.spielerWahl(document.getElementById("spieler"), zeigeStand);
+  const holen = () => Fortschritt.sync("maschinen", zeigeStand);
+  Fortschritt.spielerWahl(document.getElementById("spieler"), () => { zeigeStand(); holen(); });
   zeigeStand();
+  holen();
 </script>
 </body>
 </html>

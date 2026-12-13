@@ -235,6 +235,9 @@
     else if (ev.key === "ArrowLeft") { const b = btn("#nein"); if (b && b.parentElement.style.visibility === "visible") b.click(); }
   });
 
-  Fortschritt.spielerWahl(document.getElementById("spieler"), start);
+  // Serverstand holen; neu zeichnen nur, wenn gerade die Übersicht offen ist
+  const holen = () => Fortschritt.sync(SPIEL, () => { if (app.querySelector(".modi")) start(); });
+  Fortschritt.spielerWahl(document.getElementById("spieler"), () => { start(); holen(); });
   start();
+  holen();
 })();

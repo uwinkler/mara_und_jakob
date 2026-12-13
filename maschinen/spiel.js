@@ -216,7 +216,7 @@
         st.faecher[k.id] = gewusst ? Math.min(5, fach(k) + 1) : 1;
         s.faecher[k.id] = st.faecher[k.id];
         Fortschritt.speichern(SPIEL, st);
-        if (gewusst) gewusstZahl++; else fehler.push("karte:" + k.id);
+        if (gewusst) gewusstZahl++; else fehler.push("karte:" + k.f);
         i++;
         if (i < stapel.length) zeige(); else { melde(false); kartenEnde(); }
       };

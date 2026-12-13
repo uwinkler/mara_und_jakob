@@ -115,6 +115,7 @@
   // ---------- Auswertung ----------
   const tag = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const minuten = (s) => Math.round(s / 60);
+  const dauer = (s) => (!s ? "0 Min." : s < 60 ? "<1 Min." : `${minuten(s)} Min.`);
   function seit(iso) {
     if (!iso) return "noch nie";
     const min = Math.round((Date.now() - new Date(iso)) / 60000);
@@ -129,7 +130,7 @@
   function lesbar(key) {
     const [art, ...rest] = key.split(":");
     const name = rest.join(":");
-    if (art === "karte") return `Karte „${name}“`;
+    if (art === "karte") return `„${name}“`;
     return ["art", "rf", "el"].includes(art) ? name : key;
   }
 
@@ -176,14 +177,14 @@
       <td>${zeit(s.created)}</td>
       <td>${esc(MODI[s.modus] || s.modus)}${s.abgebrochen ? ' <span class="muted">(abgebrochen)</span>' : ""}<div class="fehlerliste">${(s.fehler || []).map(lesbar).map(esc).join(", ")}</div></td>
       <td class="num">${s.richtig}/${s.fragen}</td>
-      <td class="num">${minuten(s.dauer_s) || "<1"} Min.</td></tr>`).join("");
+      <td class="num">${dauer(s.dauer_s)}</td></tr>`).join("");
 
     return `<section class="card">
       <div class="kopf"><span class="emoji">${ICON[kind.name] || "🙂"}</span><h2>${esc(kind.name)}</h2>
         <span class="aktiv ${jetzt ? "jetzt" : ""}">${jetzt ? "● spielt gerade" : "zuletzt " + seit(zuletzt)}</span></div>
       <div class="kpis">
-        <div class="kpi"><b>${heuteS.length} · ${minuten(summe(heuteS, "dauer_s"))} Min.</b><span>heute: Runden · Zeit</span></div>
-        <div class="kpi"><b>${wocheS.length} · ${minuten(summe(wocheS, "dauer_s"))} Min.</b><span>7 Tage: Runden · Zeit</span></div>
+        <div class="kpi"><b>${heuteS.length} · ${dauer(summe(heuteS, "dauer_s"))}</b><span>heute: Runden · Zeit</span></div>
+        <div class="kpi"><b>${wocheS.length} · ${dauer(summe(wocheS, "dauer_s"))}</b><span>7 Tage: Runden · Zeit</span></div>
         <div class="kpi"><b>${quote(wocheS)}</b><span>7 Tage: richtig</span></div>
       </div>
       <h3>Übungszeit, 14 Tage</h3>

@@ -175,7 +175,7 @@
 
     const zeilen = sitzungen.slice(0, 15).map((s) => `<tr>
       <td>${zeit(s.created)}</td>
-      <td>${esc(MODI[s.modus] || s.modus)}${s.abgebrochen ? ' <span class="muted">(abgebrochen)</span>' : ""}<div class="fehlerliste">${(s.fehler || []).map(lesbar).map(esc).join(", ")}</div></td>
+      <td>${s.sprache ? '<span title="mit Sprache gespielt">🎙️</span> ' : ""}${esc(MODI[s.modus] || s.modus)}${s.abgebrochen ? ' <span class="muted">(abgebrochen)</span>' : ""}<div class="fehlerliste">${(s.fehler || []).map(lesbar).map(esc).join(", ")}</div></td>
       <td class="num">${s.richtig}/${s.fragen}</td>
       <td class="num">${dauer(s.dauer_s)}</td></tr>`).join("");
 

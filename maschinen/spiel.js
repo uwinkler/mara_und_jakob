@@ -36,17 +36,95 @@
     Fortschritt.speichern(SPIEL, s);
   }
 
+  // ---------- Sprachmodus ----------
+  // Fragen werden vorgelesen, das Kind antwortet laut. Eindeutige Antworten erkennt das
+  // Spiel selbst (sofort), sonst und bei Lernkarten prüft Haiku auf dem Server.
+  const SPRACHE_KEY = "muj:sprache";
+  const sprachWunsch = () => { try { return localStorage.getItem(SPRACHE_KEY) === "1"; } catch (e) { return false; } };
+  const setzeSprachWunsch = (an) => { try { an ? localStorage.setItem(SPRACHE_KEY, "1") : localStorage.removeItem(SPRACHE_KEY); } catch (e) {} };
+  const hatSprache = () => !!window.Sprache && !!navigator.mediaDevices && !!window.AudioWorkletNode;
+  let sprachFehler = "";
+  let runde = 0; // wechselt bei jedem neuen Bildschirm – alte Sprachabläufe hören dann auf
+  // Sprachmodus aktiv? Startet die Modelle bei Bedarf (muss in einem Tipp-Handler passieren)
+  function sprachAn() {
+    if (!sprachWunsch() || !hatSprache()) return false;
+    const lade = (p) => {
+      const el = document.querySelector(".stimme");
+      if (el && el.dataset.z === "laedt") el.querySelector(".was").textContent = `Lade Stimme und Ohren … ${Math.round(p * 100)} %`;
+    };
+    if (!Sprache.aktiv()) Sprache.starten(lade).catch((e) => { sprachFehler = e.message; setzeSprachWunsch(false); start(); });
+    return true;
+  }
+
+  const norm = (t) => " " + t.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+    .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  const ODER = (xs) => xs.length > 1 ? xs.slice(0, -1).join(", ") + " oder " + xs[xs.length - 1] : xs.join("");
+
+  // Muster je Antwortmöglichkeit (auf normalisiertem Text)
+  const MUSTER = {
+    // immer am Wortanfang: sonst steckt "arbeit" in "informationsverarbeitend"
+    sortieren: { kraft: / kraft| antriebsmaschine/, transport: / transport| befoerder| foerdermaschine/, arbeit: / arbeit/, info: / information| info | daten/ },
+    elemente: { antrieb: / antrieb/, traeger: / traeger| trage/, uebertragung: / uebertrag/, steuer: / steuer/, arbeit: / arbeit/ },
+  };
+  const NEIN = / (stimmt nicht|stimmt gar nicht|nicht richtig|nicht korrekt|falsch|nein|noe|quatsch) /;
+  const JA = / (stimmt|ja|jo|richtig|korrekt|genau|wahr|jawohl) /;
+  const WEISS_NICHT = / (weiss (ich )?nicht|keine ahnung|ich weiss es nicht|kein plan) /;
+  const NOCHMAL = /^ ?(nochmal|noch mal|wiederhol|wie bitte|was|hae)/;
+  const STOPP = / (stopp|stop|aufhoeren|hoer auf|pause|ende) $/;
+
+  function lokalErkennen(modusId, a, text) {
+    let t = norm(text);
+    if (modusId === "richtigfalsch") return NEIN.test(t) ? "nein" : JA.test(t) ? "ja" : null;
+    t = t.replace(norm(a.wort), " "); // wiederholt das Kind die Maschine, zählt sie nicht mit
+    const m = MUSTER[modusId] || {};
+    const treffer = Object.keys(m).filter((id) => m[id].test(t));
+    return treffer.length === 1 ? treffer[0] : null;
+  }
+
+  // Anzeige: was gerade passiert (zuhören, nachdenken, sprechen) und was erkannt wurde
+  function sprachLeiste() {
+    const el = h(`<div class="stimme"><span class="punkt"></span><span class="was">Sprachmodus lädt …</span><span class="pegel"><i></i></span><button class="chip leise" title="Sprachmodus für diese Runde aus">🔇</button></div>`);
+    const was = el.querySelector(".was"), pegel = el.querySelector(".pegel i");
+    const TEXT = { laedt: "Lade Stimme und Ohren …", spricht: "🔊 Ich lese vor …", hoert: "🎙️ Ich höre zu – sag deine Antwort", denkt: "💭 Moment …", bereit: "" };
+    Sprache.onZustand = (z, p) => {
+      el.dataset.z = z;
+      if (TEXT[z] !== undefined) was.textContent = TEXT[z];
+      pegel.style.width = z === "hoert" ? Math.round((p || 0) * 100) + "%" : "0";
+    };
+    el.zeigeGehoert = (t) => { was.textContent = t ? `Du: „${t}“` : "Nichts gehört"; };
+    return el;
+  }
+
+  // Einmal zuhören, mit einem zweiten Versuch bei Stille. -> Text, "" oder null (abgebrochen/Bildschirm weg)
+  async function frageUndHoere(meine, frageText, leiste) {
+    for (let versuch = 0; versuch < 3; versuch++) {
+      if (meine !== runde) return null;
+      const r = await Sprache.hoere();
+      if (meine !== runde || r.abgebrochen) return null;
+      leiste.zeigeGehoert(r.text);
+      const t = norm(r.text || "");
+      if (r.text && STOPP.test(t)) return null;
+      if (r.text && NOCHMAL.test(t) && t.split(" ").length <= 4) { await Sprache.sprich(frageText); continue; }
+      if (r.text) return r.text;
+      if (versuch < 1) await Sprache.sprich("Ich habe nichts gehört. Sag es bitte nochmal.");
+      else return "";
+    }
+    return "";
+  }
+
   // ---------- Aufgaben-Pools ----------
   const poolSortieren = () => D.arten.flatMap((a) => a.beispiele.map((b) => ({
     key: "art:" + b.name, symbol: b.symbol, wort: b.name, hinweis: "Welche Art von Maschine ist das?",
     richtig: a.id, erklaerung: b.warum,
-    optionen: D.arten.map((x) => ({ id: x.id, text: x.kurz, sym: x.symbol, farbe: x.farbe })),
+    optionen: D.arten.map((x) => ({ id: x.id, text: x.kurz, sym: x.symbol, farbe: x.farbe, sprich: x.kurz })),
+    loesung: `${a.name}. ${b.warum}`,
   })));
 
   const poolElemente = () => D.elemente.flatMap((e) => e.beispiele.map((b) => ({
     key: "el:" + b, symbol: "🔩", wort: b, hinweis: "Zu welchem Funktionselement gehört das Bauteil?",
     richtig: e.id, erklaerung: `${b} ist ein ${e.name}: Es ${e.aufgabe}.`,
-    optionen: D.elemente.map((x) => ({ id: x.id, text: x.name.replace("element", "-"), sym: "", farbe: x.farbe })),
+    optionen: D.elemente.map((x) => ({ id: x.id, text: x.name.replace("element", "-"), sym: "", farbe: x.farbe, sprich: x.name })),
+    loesung: e.name,
   })));
 
   const poolRichtigFalsch = () => D.arten.flatMap((a) => a.beispiele.map((b) => {
@@ -59,6 +137,7 @@
       richtig: wahr ? "ja" : "nein",
       erklaerung: wahr ? b.warum : `Nein – ${b.name} gehört zu den ${a.name}. ${b.warum}`,
       optionen: [{ id: "ja", text: "Stimmt", sym: "👍", farbe: "#2f9e44" }, { id: "nein", text: "Stimmt nicht", sym: "👎", farbe: "#e03131" }],
+      loesung: wahr ? "Stimmt." : `Stimmt nicht. ${b.name} gehört zu den ${a.name}.`,
     };
   }));
 
@@ -71,6 +150,8 @@
 
   // ---------- Startseite ----------
   function start() {
+    runde++;
+    if (window.Sprache) Sprache.stopp();
     const s = stand();
     app.innerHTML = "";
     app.append(h(`<p class="muted">Frag immer: <b>Was macht die ganze Maschine?</b></p>`));
@@ -82,6 +163,7 @@
       modi.append(b);
     });
     app.append(modi);
+    if (hatSprache()) app.append(sprachSchalter());
     app.append(h(`<div class="card tipp small">
       <b>Der Detektiv-Trick</b>
       <ul>
@@ -92,54 +174,124 @@
     app.append(h(`<p class="small" style="margin-top:14px">📄 <a href="arbeitsblatt-maschinen-zuordnen.pdf">Arbeitsblatt zum Ausdrucken</a></p>`));
   }
 
+  function sprachSchalter() {
+    const an = sprachWunsch();
+    const el = h(`<div class="card sprachkarte">
+      <label class="schalter"><input type="checkbox" ${an ? "checked" : ""}><span></span></label>
+      <div><b>🎙️ Sprachmodus</b> <span class="badge">neu</span>
+        <div class="muted small">Die Fragen werden vorgelesen und du antwortest laut – ganz ohne Tippen. Beim ersten Mal lädt das Spiel Stimme und Spracherkennung (ca. 150 MB), danach geht es sofort.</div>
+        <div class="small status">${sprachFehler ? "⚠️ " + sprachFehler : an && Sprache.aktiv() ? "✓ bereit" : ""}</div></div>
+    </div>`);
+    const box = el.querySelector("input"), status = el.querySelector(".status");
+    box.onchange = () => {
+      sprachFehler = "";
+      setzeSprachWunsch(box.checked);
+      if (!box.checked) { status.textContent = ""; return; }
+      status.textContent = "Lade …";
+      Sprache.starten((p) => { status.textContent = `Lade Stimme und Ohren … ${Math.round(p * 100)} %`; })
+        .then(() => { status.textContent = "✓ bereit – wähle ein Spiel"; return Sprache.sprich("Hallo! Ich lese dir die Fragen vor. Wähle ein Spiel."); })
+        .catch((e) => { box.checked = false; setzeSprachWunsch(false); status.textContent = "⚠️ " + (e.name === "NotAllowedError" ? "Das Mikrofon ist nicht erlaubt." : e.message); });
+    };
+    return el;
+  }
+
   // ---------- Quiz ----------
+  const frageText = (a, modus) => modus.id === "richtigfalsch" ? `${a.wort} Stimmt das?`
+    : `${a.wort}. ${a.hinweis} ${ODER(a.optionen.map((o) => o.sprich || o.text))}?`;
+  const optionName = (a, id) => { const o = a.optionen.find((x) => x.id === id); return o ? (o.sprich || o.text) : ""; };
+  const rueckText = (a, modus, ok) => ok ? `Richtig! ${a.erklaerung}`
+    : modus.id === "richtigfalsch" ? `Leider nicht. ${a.erklaerung}`
+    : `Leider nicht. Richtig ist: ${optionName(a, a.richtig)}. ${a.erklaerung}`;
+
   function quiz(modus) {
     const aufgaben = waehle(modus.pool(), RUNDE);
-    let i = 0, punkte = 0, beantwortet = 0, gemeldet = false;
+    let i = 0, punkte = 0, beantwortet = 0, gemeldet = false, gesprochen = 0;
+    let stimme = sprachAn();
     const t0 = new Date(), fehler = [];
     const melde = (abgebrochen) => {
       if (gemeldet || beantwortet === 0) return;
       gemeldet = true;
       Fortschritt.sitzung(SPIEL, {
         modus: modus.id, start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
-        fragen: beantwortet, richtig: punkte, abgebrochen, fehler,
+        fragen: beantwortet, richtig: punkte, abgebrochen, fehler, sprache: gesprochen > 0,
       });
     };
 
     const zeige = () => {
+      const meine = ++runde;
       const a = aufgaben[i];
       app.innerHTML = "";
       app.append(h(`<div class="leiste"><button class="chip" id="abbruch">✕</button><div class="progress"><div style="width:${(i / RUNDE) * 100}%"></div></div><span class="muted">${i + 1}/${RUNDE}</span></div>`));
-      app.querySelector("#abbruch").onclick = () => { melde(true); start(); };
+      app.querySelector("#abbruch").onclick = () => { runde++; if (window.Sprache) Sprache.stopp(); melde(true); start(); };
       app.append(h(`<div class="card frage"><div class="gross">${a.symbol}</div><div class="wort" style="${a.klein ? "font-size:1.4rem" : ""}">${a.wort}</div><div class="hinweis">${a.hinweis}</div></div>`));
       const ant = h(`<div class="antworten"></div>`);
       const fb = h(`<div class="feedback"></div>`);
       const weiter = h(`<div style="text-align:center;margin-top:12px;display:none"><button class="primary">Weiter →</button></div>`);
       let fertig = false;
+      const weiterGehen = () => { if (meine !== runde) return; runde++; i++; i < RUNDE ? zeige() : ende(); };
+
+      const antworte = async (o, perSprache, gehoert) => {
+        if (fertig) return;
+        fertig = true;
+        const ok = o.id === a.richtig;
+        if (ok) punkte++; else fehler.push(a.key);
+        beantwortet++;
+        if (perSprache) gesprochen++;
+        merke(a.key, ok);
+        const b = [...ant.children][a.optionen.indexOf(o)];
+        b.classList.add(ok ? "richtig" : "falsch");
+        if (!ok) [...ant.children][a.optionen.findIndex((x) => x.id === a.richtig)].classList.add("richtig");
+        fb.className = "feedback " + (ok ? "ok" : "nein");
+        fb.innerHTML = `${gehoert ? `<div class="small muted">Du hast gesagt: „${gehoert.replace(/</g, "&lt;")}“</div>` : ""}<b>${ok ? "Richtig! 🎉" : "Leider nicht."}</b> ${a.erklaerung}`;
+        weiter.style.display = "block";
+        weiter.querySelector("button").focus();
+        if (stimme) {
+          await Sprache.sprich(rueckText(a, modus, ok));
+          if (meine === runde) setTimeout(weiterGehen, 500);
+        }
+      };
+
       a.optionen.forEach((o, k) => {
         const b = h(`<button style="--farbe:${o.farbe}">${o.sym ? `<span class="sym">${o.sym}</span>` : ""}${o.text}</button>`);
-        b.onclick = () => {
-          if (fertig) return;
-          fertig = true;
-          const ok = o.id === a.richtig;
-          if (ok) punkte++; else fehler.push(a.key);
-          beantwortet++;
-          merke(a.key, ok);
-          b.classList.add(ok ? "richtig" : "falsch");
-          if (!ok) [...ant.children][a.optionen.findIndex((x) => x.id === a.richtig)].classList.add("richtig");
-          fb.className = "feedback " + (ok ? "ok" : "nein");
-          fb.innerHTML = `<b>${ok ? "Richtig! 🎉" : "Leider nicht."}</b> ${a.erklaerung}`;
-          weiter.style.display = "block";
-          weiter.querySelector("button").focus();
-        };
+        b.onclick = () => { if (stimme) Sprache.stopp(); antworte(o, false); };
         b.dataset.taste = String(k + 1);
         ant.append(b);
       });
-      weiter.querySelector("button").onclick = () => { i++; i < RUNDE ? zeige() : ende(); };
-      app.append(ant, fb, weiter, h(`<div class="kbd">Tipp: Zahlentasten 1–${a.optionen.length} zum Antworten, Enter für weiter</div>`));
+      weiter.querySelector("button").onclick = () => { if (stimme) Sprache.stopp(); weiterGehen(); };
+
+      if (stimme) {
+        const leiste = sprachLeiste();
+        leiste.querySelector(".leise").onclick = () => { stimme = false; runde++; Sprache.stopp(); leiste.remove(); };
+        app.append(leiste, ant, fb, weiter);
+        (async () => {
+          const ft = frageText(a, modus);
+          await Sprache.sprich(ft);
+          // während das Kind überlegt: Rückmeldungen und nächste Frage schon erzeugen
+          Sprache.vorbereiten(rueckText(a, modus, true));
+          Sprache.vorbereiten(rueckText(a, modus, false));
+          if (aufgaben[i + 1]) Sprache.vorbereiten(frageText(aufgaben[i + 1], modus));
+          for (let versuch = 0; versuch < 2; versuch++) {
+            const text = await frageUndHoere(meine, ft, leiste);
+            if (text === null || fertig || meine !== runde) return;
+            if (!text) { leiste.zeigeGehoert(""); return; } // Kind kann tippen
+            let id = lokalErkennen(modus.id, a, text);
+            if (!id) {
+              const p = await Fortschritt.pruefe({ frage: `${a.wort} – ${a.hinweis}`, loesung: a.loesung, antwort: text, optionen: a.optionen.map((o) => ({ id: o.id, text: o.sprich || o.text })) });
+              if (meine !== runde || fertig) return;
+              id = p && p.gewaehlt;
+            }
+            const o = a.optionen.find((x) => x.id === id);
+            if (o) return antworte(o, true, text);
+            await Sprache.sprich(`Das habe ich nicht verstanden. Sag ${ODER(a.optionen.map((x) => x.sprich || x.text))}.`);
+          }
+        })();
+      } else {
+        app.append(ant, fb, weiter, h(`<div class="kbd">Tipp: Zahlentasten 1–${a.optionen.length} zum Antworten, Enter für weiter</div>`));
+      }
     };
 
     const ende = () => {
+      runde++;
       melde(false);
       const s = stand();
       const st = sterneFuer(punkte);
@@ -155,6 +307,7 @@
       app.append(e);
       e.querySelector("#nochmal").onclick = () => quiz(modus);
       e.querySelector("#menue").onclick = start;
+      if (stimme) Sprache.sprich(`${punkte} von ${RUNDE} richtig. ${punkte === RUNDE ? "Perfekt!" : punkte >= 7 ? "Sehr gut!" : "Weiter üben!"}`);
     };
     zeige();
   }
@@ -185,44 +338,101 @@
   function karten() {
     const s = stand();
     const fach = (k) => s.faecher[k.id] || 1;
+    let stimme = sprachAn();
+    // Rechtschreib-Karte geht nicht mündlich
+    const pool = stimme ? KARTEN.filter((k) => k.id !== "schreib") : KARTEN;
     // die zehn Karten aus den niedrigsten Fächern
-    const stapel = mische(KARTEN).sort((a, b) => fach(a) - fach(b)).slice(0, RUNDE);
-    let i = 0, gewusstZahl = 0, gemeldet = false;
+    const stapel = mische(pool).sort((a, b) => fach(a) - fach(b)).slice(0, RUNDE);
+    let i = 0, gewusstZahl = 0, gemeldet = false, gesprochen = 0;
     const t0 = new Date(), fehler = [];
     const melde = (abgebrochen) => {
       if (gemeldet || i === 0) return;
       gemeldet = true;
       Fortschritt.sitzung(SPIEL, {
         modus: "karten", start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
-        fragen: i, richtig: gewusstZahl, abgebrochen, fehler,
+        fragen: i, richtig: gewusstZahl, abgebrochen, fehler, sprache: gesprochen > 0,
       });
     };
     const zeige = () => {
+      const meine = ++runde;
       const k = stapel[i];
-      let umgedreht = false;
+      let umgedreht = false, bewertet = false;
       app.innerHTML = "";
       app.append(h(`<div class="leiste"><button class="chip" id="abbruch">✕</button><div class="progress"><div style="width:${(i / stapel.length) * 100}%"></div></div><span class="muted">${i + 1}/${stapel.length}</span></div>`));
-      app.querySelector("#abbruch").onclick = () => { melde(true); start(); };
-      const karte = h(`<div class="card flip"><div class="seite">Frage · Fach ${fach(k)}</div><div class="text">${k.f}</div><div class="muted small" style="margin-top:12px">Erst laut antworten – dann tippen zum Umdrehen</div></div>`);
+      app.querySelector("#abbruch").onclick = () => { runde++; if (window.Sprache) Sprache.stopp(); melde(true); start(); };
+      const karte = h(`<div class="card flip"><div class="seite">Frage · Fach ${fach(k)}</div><div class="text">${k.f}</div><div class="muted small" style="margin-top:12px">${stimme ? "Sag deine Antwort laut" : "Erst laut antworten – dann tippen zum Umdrehen"}</div></div>`);
       const knoepfe = h(`<div class="chips" style="justify-content:center;margin-top:12px;visibility:hidden"><button id="nein">😕 Wusste ich nicht</button><button class="primary" id="ja">😀 Gewusst!</button></div>`);
-      karte.onclick = () => {
-        if (umgedreht) return;
+      const urteilBox = h(`<div class="feedback"></div>`);
+      const umdrehen = (zusatz) => {
         umgedreht = true;
-        karte.innerHTML = `<div class="seite">Antwort</div><div class="text">${k.a}</div>`;
+        karte.innerHTML = `<div class="seite">Antwort</div><div class="text">${k.a}</div>${zusatz || ""}`;
         knoepfe.style.visibility = "visible";
       };
-      const bewerte = (gewusst) => {
+      karte.onclick = () => { if (!umgedreht) { if (stimme) Sprache.stopp(); umdrehen(); } };
+      // gewusst: true = ein Fach weiter, false = zurück in Fach 1, null = bleibt (teilweise)
+      const bewerte = (gewusst, perSprache) => {
+        if (bewertet) return;
+        bewertet = true;
+        runde++;
         const st = stand();
-        st.faecher[k.id] = gewusst ? Math.min(5, fach(k) + 1) : 1;
+        if (gewusst !== null) st.faecher[k.id] = gewusst ? Math.min(5, fach(k) + 1) : 1;
+        else st.faecher[k.id] = fach(k);
         s.faecher[k.id] = st.faecher[k.id];
         Fortschritt.speichern(SPIEL, st);
         if (gewusst) gewusstZahl++; else fehler.push("karte:" + k.f);
+        if (perSprache) gesprochen++;
         i++;
-        if (i < stapel.length) zeige(); else { melde(false); kartenEnde(); }
+        if (i < stapel.length) zeige(); else { melde(false); kartenEnde(stimme); }
       };
-      knoepfe.querySelector("#ja").onclick = () => bewerte(true);
-      knoepfe.querySelector("#nein").onclick = () => bewerte(false);
-      app.append(karte, knoepfe, faecherAnzeige(), h(`<div class="kbd">Leertaste: umdrehen · → gewusst · ← nicht gewusst</div>`));
+      knoepfe.querySelector("#ja").onclick = () => { if (stimme) Sprache.stopp(); bewerte(true); };
+      knoepfe.querySelector("#nein").onclick = () => { if (stimme) Sprache.stopp(); bewerte(false); };
+
+      if (!stimme) {
+        app.append(karte, knoepfe, faecherAnzeige(), h(`<div class="kbd">Leertaste: umdrehen · → gewusst · ← nicht gewusst</div>`));
+        return;
+      }
+      const leiste = sprachLeiste();
+      leiste.querySelector(".leise").onclick = () => { stimme = false; runde++; Sprache.stopp(); leiste.remove(); };
+      app.append(leiste, karte, urteilBox, knoepfe, faecherAnzeige());
+      (async () => {
+        await Sprache.sprich(k.f);
+        if (stapel[i + 1]) Sprache.vorbereiten(stapel[i + 1].f);
+        Sprache.vorbereiten("Die Antwort ist: " + k.a);
+        let text = "";
+        for (let versuch = 0; versuch < 2; versuch++) {
+          text = await frageUndHoere(meine, k.f, leiste);
+          if (text === null || umgedreht || meine !== runde) return;
+          if (!text) { umdrehen(); return; } // nichts gehört: Karte zeigen, Kind tippt
+          if (WEISS_NICHT.test(norm(text))) {
+            umdrehen();
+            await Sprache.sprich("Kein Problem. Die Antwort ist: " + k.a);
+            if (meine === runde) bewerte(false, true);
+            return;
+          }
+          const p = await Fortschritt.pruefe({ frage: k.f, loesung: k.a, antwort: text });
+          if (meine !== runde || umgedreht) return;
+          if (!p) break; // keine Prüfung möglich -> Kind bewertet selbst
+          if (p.urteil === "unklar" && versuch === 0) { await Sprache.sprich(p.rueckmeldung || "Sag es bitte nochmal."); continue; }
+          const ok = p.urteil === "richtig";
+          urteilBox.className = "feedback " + (ok ? "ok" : "nein");
+          urteilBox.innerHTML = `<div class="small muted">Du hast gesagt: „${text.replace(/</g, "&lt;")}“</div><b>${{ richtig: "Richtig! 🎉", teilweise: "Teilweise.", falsch: "Leider nicht.", unklar: "Nicht verstanden." }[p.urteil] || ""}</b> ${p.rueckmeldung}`;
+          umdrehen();
+          knoepfe.style.visibility = "hidden";
+          await Sprache.sprich(p.rueckmeldung);
+          if (meine !== runde) return;
+          await new Promise((r) => setTimeout(r, 600));
+          if (meine === runde) bewerte(ok ? true : p.urteil === "teilweise" ? null : false, true);
+          return;
+        }
+        // Selbstbewertung per Sprache (ohne Server)
+        umdrehen();
+        await Sprache.sprich("Die Antwort ist: " + k.a + ". Hast du es gewusst? Sag ja oder nein.");
+        const r = await frageUndHoere(meine, "Hast du es gewusst? Sag ja oder nein.", leiste);
+        if (!r || meine !== runde) return;
+        const t = norm(r);
+        if (NEIN.test(t) || WEISS_NICHT.test(t)) bewerte(false, true);
+        else if (JA.test(t) || / gewusst /.test(t)) bewerte(true, true);
+      })();
     };
     zeige();
   }
@@ -233,8 +443,10 @@
     return h(`<div class="faecher">${n.map((c, x) => `<div>Fach ${x + 1}<b>${c}</b></div>`).join("")}</div>`);
   }
 
-  function kartenEnde() {
+  function kartenEnde(stimme) {
+    runde++;
     app.innerHTML = "";
+    if (stimme) Sprache.sprich("Runde geschafft!");
     const e = h(`<div class="card ende"><div class="stars">🗃️</div><h2>Runde geschafft!</h2><p class="muted">Gewusste Karten sind ein Fach weitergewandert. Ziel: alle ${KARTEN.length} Karten in Fach 5.</p></div>`);
     e.append(faecherAnzeige());
     e.append(h(`<div class="chips" style="justify-content:center;margin-top:14px"><button class="primary" id="nochmal">Nächste Runde</button><button id="menue">Zur Übersicht</button></div>`));

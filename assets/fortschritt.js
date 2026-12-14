@@ -6,6 +6,7 @@
 //   Fortschritt.laden(spiel)            -> Spielstand (Objekt), sofort aus dem Browser
 //   Fortschritt.speichern(spiel, stand) -> speichert lokal und schickt es an den Server
 //   Fortschritt.sync(spiel, neuZeichnen)-> holt den Serverstand; ruft neuZeichnen(), wenn er neuer war
+//   Fortschritt.pruefe({frage, loesung, antwort, optionen}) -> Urteil von Haiku oder null
 //   Fortschritt.spielerWahl(el, onChange)
 (function () {
   const API = "https://lernen.juliejulie.duckdns.org/api";
@@ -120,6 +121,25 @@
       ausgang.push({ spiel, ...daten });
       schreib(`ausgang:${name}`, ausgang.slice(-100));
       sitzungenSenden(name);
+    },
+
+    // Gesprochene Antwort vom Server (Claude Haiku) prüfen lassen.
+    // -> {urteil, gewaehlt, rueckmeldung} oder null (Gast, offline, keine Prüfung eingerichtet)
+    async pruefe({ frage, loesung, antwort, optionen }) {
+      const name = this.spieler();
+      if (!this.angemeldet(name)) return null;
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 12000);
+        const k = konto(name);
+        const res = await fetch(API + "/lernen/pruefen", {
+          method: "POST", signal: ctrl.signal,
+          headers: { "Content-Type": "application/json", Authorization: k.token },
+          body: JSON.stringify({ frage, loesung, antwort, optionen }),
+        });
+        clearTimeout(t);
+        return res.ok ? await res.json() : null;
+      } catch (e) { return null; }
     },
 
     async sync(spiel, neuZeichnen) {

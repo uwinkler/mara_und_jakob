@@ -40,3 +40,25 @@ Jede gespielte Runde (auch abgebrochene) landet als Datensatz in `sitzungen` (Mo
 Die Seite zeigt je Kind: zuletzt aktiv / „spielt gerade“, Runden und Zeit heute und in 7 Tagen, Übungszeit der letzten 14 Tage,
 Sterne und Trefferquote je Modus, Lernkartei-Fächer, die häufigsten Fehler und die letzten Runden. Sie aktualisiert sich jede Minute.
 Kinder sehen nur ihre eigenen Daten; nur das Eltern-Konto darf beide lesen, ändern darf es nichts.
+
+## Sprachmodus (Branch `sprache`, im Test)
+
+Fragen werden vorgelesen, die Kinder antworten laut. Erkennung und Stimme laufen **im Browser**, nur die Bewertung freier Antworten geht an den Server.
+
+| Teil | Was | Wo |
+|---|---|---|
+| Hören | Whisper über Transformers.js 4.3.2 – `whisper-base` mit WebGPU, sonst `whisper-tiny` (CPU) | `assets/sprache/hoeren-worker.js` |
+| Sprechen | Piper, Stimme `de_DE-thorsten-medium` (ONNX, WASM) | `assets/sprache/sprechen-worker.js`, `assets/vendor/piper/` |
+| Ablauf | Mikrofon, Pausenerkennung (Pegel), Vorlesen satzweise, Vorab-Erzeugen | `assets/sprache/sprache.js` |
+| Prüfen | Claude Haiku 5.5 über PocketBase-Hook `POST /api/lernen/pruefen` (nur angemeldete Kinder, 30/min) | `server/pb_hooks/pruefen.pb.js` → julie `/root/lernspiele/pb_hooks/` |
+
+- Eindeutige Antworten bei den Sortier-Spielen („Arbeitsmaschine“, „stimmt nicht“) erkennt das Spiel selbst, ohne Server. Haiku kommt bei Lernkarten und bei unklaren Antworten dran.
+- An Anthropic gehen nur Frage, Musterlösung, Antwortmöglichkeiten und der erkannte Text – kein Name. Schlüssel: `/root/lernspiele/.env` (`ANTHROPIC_API_KEY=…`, chmod 600). Ohne Schlüssel bewerten die Kinder ihre Lernkarten selbst („Hast du es gewusst?“).
+- Sitzungen mit Sprache haben `sprache: true` und tragen in der Eltern-Übersicht ein 🎙️.
+- URL-Schalter zum Ausprobieren: `?asr=tiny|base|small`, `?geraet=wasm`, `?stimme=de_DE-kerstin-low`, `?debug=1` (Zeiten in der Konsole).
+
+**Testseite:** https://lernen-test.juliejulie.duckdns.org (Caddy auf julie, Ordner `/root/home-assistant/caddy/config/lernen-test`). Aktualisieren:
+
+```sh
+rsync -az --delete --exclude .git --exclude server ./ julie:/tmp/lernen-test/ && ssh julie 'sudo rsync -a --delete /tmp/lernen-test/ /root/home-assistant/caddy/config/lernen-test/ && rm -rf /tmp/lernen-test'
+```

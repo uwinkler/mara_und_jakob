@@ -164,5 +164,34 @@
     return el;
   }
 
-  window.SprachSpiel = { an, schalter, leiste, frageUndHoere, pruefe, norm, ODER, aehnlich, aehnlichste, JA, NEIN, WEISS_NICHT, NOCHMAL, STOPP, verfuegbar };
+  // Knopf oben rechts: Sprache an/aus (ersetzt die Sprachmodus-Kachel)
+  function knopf() {
+    if (!verfuegbar()) return;
+    const leiste = document.querySelector(".topbar");
+    if (!leiste || leiste.querySelector(".sprachknopf")) return;
+    const b = h(`<button class="chip sprachknopf"></button>`);
+    const zeige = (text) => {
+      const an = wunsch();
+      b.textContent = text || (an ? "🔊 Sprache an" : "🔇 Sprache aus");
+      b.setAttribute("aria-pressed", String(an));
+      document.body.classList.toggle("sprache-aus", !an);
+    };
+    b.onclick = () => {
+      const an = !wunsch();
+      setzeWunsch(an);
+      Sprache.stumm = !an;
+      if (!an) { Sprache.stopp(); return zeige(); }
+      zeige("🔊 lädt …");
+      Sprache.starten((p) => zeige(`🔊 lädt … ${Math.round(p * 100)} %`))
+        .then(() => { zeige(); Sprache.sprich("Sprache ist an."); })
+        .catch((e) => { setzeWunsch(false); zeige(e.name === "NotAllowedError" ? "🎙️ Mikrofon nicht erlaubt" : "⚠️ Sprache geht nicht"); setTimeout(() => zeige(), 4000); });
+    };
+    Sprache.stumm = !wunsch();
+    zeige();
+    // rechts neben die Spielerwahl
+    const spieler = leiste.querySelector("#spieler");
+    if (spieler) spieler.before(b); else leiste.append(b);
+  }
+
+  window.SprachSpiel = { an, schalter, knopf, leiste, frageUndHoere, pruefe, norm, ODER, aehnlich, aehnlichste, JA, NEIN, WEISS_NICHT, NOCHMAL, STOPP, verfuegbar };
 })();

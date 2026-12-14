@@ -127,7 +127,6 @@
         modi.before(banner);
       });
     }
-    app.append(SprachSpiel.schalter({ probe: "Hallo! So klinge ich. Welche Art von Maschine ist ein Mixer?" }));
     app.append(h(`<div class="card tipp small">
       <b>Der Detektiv-Trick</b>
       <ul>
@@ -438,6 +437,7 @@
   });
 
   // Serverstand holen; neu zeichnen nur, wenn gerade die Übersicht offen ist
+  SprachSpiel.knopf();
   const holen = () => Fortschritt.sync(SPIEL, () => { if (app.querySelector(".modi")) start(); });
   Fortschritt.spielerWahl(document.getElementById("spieler"), () => { start(); holen(); });
   start();

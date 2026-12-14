@@ -123,7 +123,6 @@
         modi.before(banner);
       });
     }
-    app.append(SprachSpiel.schalter({ englisch: true, probe: "Hallo! Ich frage dich Vokabeln ab.", probeEn: "«Hello! Let's practise some English words.»" }));
     const schwer = Object.entries(s.items).filter(([, v]) => v.f > v.r).map(([k]) => k.split(":").slice(1).join(":")).slice(0, 12);
     if (schwer.length) app.append(h(`<div class="card tipp small"><b>Diese Wörter üben wir noch</b><p class="muted" style="margin:.4em 0 0">${schwer.map(esc).join(" · ")}</p></div>`));
   }
@@ -264,6 +263,7 @@
     }
   });
 
+  SprachSpiel.knopf();
   const holen = () => Fortschritt.sync(SPIEL, () => { if (app.querySelector(".modi")) start(); });
   Fortschritt.spielerWahl(document.getElementById("spieler"), () => { start(); holen(); });
   start();

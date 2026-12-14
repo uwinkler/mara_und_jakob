@@ -76,7 +76,8 @@ Fragen werden vorgelesen, die Kinder antworten laut. Erkennung und Stimme laufen
 - Sitzungen mit Sprache haben `sprache: true` und tragen in der Eltern-Übersicht ein 🎙️.
 - Man kann jederzeit dazwischenreden: Während des Vorlesens hört das Spiel mit (höhere Schwelle gegen Echo) und verstummt, sobald das Kind antwortet. Abschalten zum Vergleich: `?nichtunterbrechen`.
 - Die immer gleichen Antwortmöglichkeiten werden nur bei der ersten Frage und dann ab und zu vorgelesen.
-- Stimmen: Auswahl mit Probe in der Sprachmodus-Karte (pro Gerät gemerkt). Die älteren Piper-„low“-Stimmen (Kerstin, Ramona, Eva, Karlsson, Pavoque) laufen mit dieser Bibliothek nicht.
+- An/aus: Knopf „🔊 Sprache an / 🔇 Sprache aus“ oben rechts (`SprachSpiel.knopf()`); die frühere Sprachmodus-Karte mit Stimmwahl ist nicht mehr eingebunden (`SprachSpiel.schalter()` gibt es noch). Englisch: einzelne Wörter einmal normal, Wortgruppen und Sätze erst langsam, 0,5 s Pause, dann normal.
+- Stimmen: Thorsten / Jenny (gemerkte Wahl gilt weiter). Die älteren Piper-„low“-Stimmen (Kerstin, Ramona, Eva, Karlsson, Pavoque) laufen mit dieser Bibliothek nicht.
 - URL-Schalter zum Ausprobieren: `?asr=tiny|base|small`, `?geraet=wasm`, `?stimme=de_DE-mls-medium#104`, `?debug=1` (Zeiten in der Konsole).
 
 **Testseite:** https://lernen-test.juliejulie.duckdns.org (Caddy auf julie, Ordner `/root/home-assistant/caddy/config/lernen-test`). Aktualisieren:

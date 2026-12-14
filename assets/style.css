@@ -136,3 +136,8 @@ button.primary { background: var(--accent); color: #fff; border-color: transpare
 .empfohlen { outline: 3px solid #f08c00; outline-offset: 2px; position: relative; }
 .empfohlen::after { content: "⭐ empfohlen"; position: absolute; top: -10px; right: 10px; background: #f08c00; color: #fff; font-size: .75rem; padding: 2px 8px; border-radius: 99px; }
 .wiederholbanner { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 14px; border-left: 6px solid #1971c2; }
+
+/* Sprache an/aus (oben rechts) */
+.topbar .sprachknopf { margin-left: auto; }
+.topbar .sprachknopf[aria-pressed="true"] { background: color-mix(in srgb, var(--ok) 14%, var(--card)); border-color: var(--ok); }
+body.sprache-aus .stimme { display: none; }

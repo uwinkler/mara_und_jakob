@@ -267,10 +267,12 @@
   let ENGLISCH_TEMPO = gemerkt("muj:englisch_tempo") || "doppelt";
   S.englischTempo = () => ENGLISCH_TEMPO;
   S.setzeEnglischTempo = (m) => { ENGLISCH_TEMPO = m; try { localStorage.setItem("muj:englisch_tempo", m); } catch (e) {} };
-  const tempo = (teil) => teil.lang !== "en" ? [teil]
+  // Einzelne Wörter (auch „to scream“) nur einmal normal – doppelt nur Wortgruppen und Sätze
+  const einWort = (t) => t.replace(/^to\s+/i, "").replace(/[.!?,]/g, "").trim().split(/\s+/).length <= 1;
+  const tempo = (teil) => teil.lang !== "en" || einWort(teil.t) ? [teil]
     : ENGLISCH_TEMPO === "normal" ? [teil]
     : ENGLISCH_TEMPO === "langsam" ? [{ ...teil, langsam: LANGSAM }]
-    : [{ ...teil, langsam: LANGSAM }, teil];
+    : [{ ...teil, langsam: LANGSAM, pauseDanach: 500 }, teil]; // halbe Sekunde zwischen langsam und normal
   const saetze = (text) => saetzeEinfach(text).flatMap(tempo);
   const saetzeEinfach = (text) => String(text || "").split(/(«[^»]*»)/).flatMap((stueck) => {
     const lang = stueck.startsWith("«") ? "en" : "de";
@@ -334,6 +336,7 @@
           await sagGeraet(x);
           geraetSpricht = false;
           if (gestoppt) return;
+          if (x.pauseDanach) await pause(x.pauseDanach);
           continue;
         }
         let buf;
@@ -350,13 +353,16 @@
           if (erster) { erster = false; messung.bisTonMs = Math.round(performance.now() - t0); }
         });
         if (gestoppt) return;
+        if (x.pauseDanach) { await pause(x.pauseDanach); if (gestoppt) return; }
       }
     })();
     return { fertig, stopp: () => { gestoppt = true; if (quelle) try { quelle.stop(); } catch (e) {} if (geraetSpricht) synth.cancel(); } };
   }
 
+  // stumm: Sprache wurde oben ausgeschaltet – Vorlesen und Zuhören enden sofort
+  S.stumm = false;
   S.sprich = async (text) => {
-    if (!saetze(text || "").length) return;
+    if (S.stumm || !saetze(text || "").length) return;
     await bereit;
     S.stopp();
     await wach();
@@ -374,6 +380,7 @@
   // nach dem Vorlesen.
   const DAZWISCHEN = !param.has("nichtunterbrechen");
   S.hoere = async ({ maxSek = 8, warteSek = 7, ruheSek = 0.8, vorlesen = null, sprache = "de" } = {}) => {
+    if (S.stumm) return { text: "", abgebrochen: true };
     await bereit;
     S.stopp();
     await wach();

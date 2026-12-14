@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Rechnen">
+  <title>Schriftlich dividieren</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✏️</text></svg>">
+  <link rel="stylesheet" href="../assets/style.css">
+  <style>
+    .stufen { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); margin-top: 14px; }
+    .stufen .modus { text-align: left; padding: 16px; }
+    .stufen .modus b { display: block; margin: .2em 0; font-size: 1.05rem; }
+    .stufen .modus .bsp { font-family: ui-rounded, system-ui; font-size: 1.2rem; margin-top: 6px; }
+    /* Rechenblatt: ganzer Bildschirm */
+    .blatt { position: fixed; inset: 0; z-index: 50; background: #fffdf8; display: flex; flex-direction: column; -webkit-user-select: none; user-select: none; }
+    .blatt .werkzeug { display: flex; gap: 8px; align-items: center; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); background: #f3efe6; border-bottom: 1px solid #ddd5c5; flex-wrap: wrap; }
+    .blatt .werkzeug button { min-width: 44px; min-height: 44px; font-size: 1.15rem; padding: 6px 10px; }
+    .blatt .werkzeug button[aria-pressed="true"] { background: #1971c2; color: #fff; border-color: #1971c2; }
+    .blatt .werkzeug .titel { font-weight: 700; margin: 0 6px; color: #333; }
+    .blatt .werkzeug .luecke { flex: 1; }
+    .blatt .werkzeug .fertig { background: var(--ok); color: #fff; border-color: var(--ok); font-weight: 700; padding: 6px 18px; }
+    .blatt .papier { position: relative; flex: 1; overflow: hidden; }
+    .blatt canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    .blatt .ergebnis { position: absolute; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); background: #fff; border-radius: 16px; box-shadow: 0 6px 30px #0003; padding: 16px 18px; color: #222; font-size: 1.05rem; display: none; }
+    .blatt .ergebnis.zeigen { display: block; }
+    .blatt .ergebnis .gross { font-size: 1.5rem; font-weight: 700; margin-bottom: 4px; }
+    .blatt .ergebnis.ok { border-left: 8px solid var(--ok); }
+    .blatt .ergebnis.nein { border-left: 8px solid var(--bad); }
+    .blatt .ergebnis .chips { margin-top: 12px; }
+    .blatt .ergebnis .chips button { min-height: 44px; }
+    /* Hilfe-Animation */
+    .hilfe { position: fixed; inset: 0; z-index: 80; background: #fffdf8; display: flex; flex-direction: column; color: #222; }
+    .hkopf { display: flex; gap: 8px; align-items: center; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); background: #fff4d6; border-bottom: 1px solid #ead9a8; }
+    .hkopf button { min-width: 44px; min-height: 44px; font-size: 1.1rem; color: #222; background: #fff; }
+    .hbuehne { flex: 1; position: relative; overflow: hidden;
+      background-image: linear-gradient(#d6e4f2 1px, transparent 1px), linear-gradient(90deg, #d6e4f2 1px, transparent 1px); background-size: 48px 48px; }
+    .hp { position: absolute; left: 24px; top: 24px; transform-origin: 0 0; }
+    .hz { position: absolute; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; font: 600 32px ui-rounded, "Comic Sans MS", system-ui; color: #222; border-radius: 6px; transition: background .25s, transform .6s ease-in-out, opacity .2s; }
+    .hz.auf { color: #1c3d8f; }
+    .hz.erg { color: #c2255c; }
+    .hz.erg.fertig { background: #d3f9d8; }
+    .hz.minus { color: #888; }
+    .hz.null { color: #e8590c; }
+    .hz.mark { background: #ffe066; }
+    .hz.flug { color: #1971c2; z-index: 2; }
+    .hk { position: absolute; width: 14px; height: 48px; display: flex; align-items: flex-end; justify-content: center; font: 700 34px/1 ui-rounded, system-ui; color: #1c3d8f; padding-bottom: 6px; box-sizing: border-box; }
+    .hk.neu { color: #c2255c; }
+    .hs { position: absolute; height: 3px; background: #222; border-radius: 2px; }
+    .neu { animation: auftauchen .45s ease-out; }
+    @keyframes auftauchen { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
+    .huntertitel { min-height: 3.2em; padding: 12px 18px; padding-bottom: max(12px, env(safe-area-inset-bottom)); font-size: 1.25rem; background: #fff; border-top: 1px solid #eee; }
+    @media (prefers-color-scheme: dark) { .blatt .werkzeug button { color: #222; background: #fff; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="topbar">
+    <a class="back" href="../">← Alle Spiele</a>
+    <div id="spieler" class="chips"></div>
+  </div>
+  <h1>✏️ Schriftlich dividieren</h1>
+  <div id="app"></div>
+</main>
+<script src="../assets/fortschritt.js"></script>
+<script src="../assets/sprache/sprache.js"></script>
+<script src="../assets/tutor.js"></script>
+<script src="hilfe.js"></script>
+<script src="spiel.js"></script>
+</body>
+</html>

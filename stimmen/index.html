@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stimmen-Vergleich</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../assets/style.css">
+  <style>
+    textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); min-height: 70px; }
+    .zeile { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 12px 14px; margin-top: 10px; }
+    .zeile b { font-size: 1.02rem; }
+    .zeile .info { grid-column: 1 / -1; font-size: .85rem; color: var(--muted); }
+    .zeile .mess { grid-column: 1 / -1; font-size: .85rem; font-variant-numeric: tabular-nums; }
+    .zeile select { font: inherit; font-size: .9rem; padding: 4px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); max-width: 100%; }
+    .tag { display: inline-block; font-size: .72rem; padding: 1px 7px; border-radius: 99px; background: var(--line); color: var(--muted); margin-left: 6px; vertical-align: 2px; }
+    .gut { color: var(--ok); } .langsam { color: var(--bad); }
+    details { margin-top: 6px; font-size: .8rem; } code { word-break: break-all; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="topbar"><a class="back" href="../">← Alle Spiele</a></div>
+  <h1>🔊 Stimmen-Vergleich</h1>
+  <p class="muted">Gleicher Text, verschiedene Stimmen. Beim ersten ▶ lädt die Stimme (Größe steht dabei), danach ist sie im Browser gespeichert.
+    <b>Echtzeit-Faktor</b> = Rechenzeit ÷ Länge des Tons – unter 1 heißt: schneller als gesprochen.</p>
+
+  <h2>Deutsch</h2>
+  <textarea id="text-de">Welche Art von Maschine ist ein Rasenmäher? Richtig! Er schneidet das Gras, also verändert er etwas: Das ist eine Arbeitsmaschine. Prima gemacht, weiter so!</textarea>
+  <div id="de"></div>
+
+  <h2>Englisch</h2>
+  <textarea id="text-en">Excuse me, can you tell me the way to the station? We had a wonderful holiday in Brighton, but the weather was terrible.</textarea>
+  <div id="en"></div>
+
+  <p class="small muted" style="margin-top:2em">Gerätestimmen auf dem iPad: Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → „Anna“ oder eine Siri-Stimme als „Premium“/„Erweitert“ laden. Danach hier neu laden.</p>
+</main>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+let ctx = null;
+const audio = () => (ctx ||= new (window.AudioContext || window.webkitAudioContext)());
+let laufend = null;
+async function spiele(pcm, rate) {
+  const c = audio(); await c.resume();
+  if (laufend) try { laufend.stop(); } catch (e) {}
+  const buf = c.createBuffer(1, pcm.length, rate); buf.copyToChannel(pcm, 0);
+  const q = c.createBufferSource(); q.buffer = buf; q.connect(c.destination); q.start(); laufend = q;
+}
+const wavZuPcm = async (wav) => { const b = await audio().decodeAudioData(wav); return { pcm: b.getChannelData(0), rate: b.sampleRate }; };
+const s = (ms) => (ms / 1000).toFixed(1).replace(".", ",") + " s";
+const saetze = (t) => (t.match(/[^.!?]+[.!?]*/g) || []).map((x) => x.trim()).filter(Boolean);
+
+// ---------- Engine: Piper (unser Worker) ----------
+function piper(id) {
+  let w = null, bereit = null, n = 0; const warte = new Map();
+  return {
+    laden() {
+      if (bereit) return bereit;
+      w = new Worker("../assets/sprache/sprechen-worker.js", { type: "module" });
+      bereit = new Promise((ok, f) => { w.onmessage = (e) => { const d = e.data; if (d.typ === "bereit") ok(); else if (d.typ === "fehler" && !warte.has(d.id)) f(new Error(d.text)); else if (warte.has(d.id)) { warte.get(d.id)(d); warte.delete(d.id); } }; });
+      w.postMessage({ typ: "laden", stimme: id });
+      return bereit;
+    },
+    async sag(text) {
+      const teile = [];
+      for (const satz of saetze(text)) {
+        const d = await new Promise((ok) => { const i = ++n; warte.set(i, ok); w.postMessage({ typ: "sprich", id: i, text: satz }); });
+        if (d.typ === "fehler") throw new Error(d.text);
+        teile.push(await wavZuPcm(d.wav));
+      }
+      return verbinde(teile);
+    },
+  };
+}
+function verbinde(teile) {
+  const rate = teile[0].rate, pause = Math.round(rate * 0.12);
+  const len = teile.reduce((a, t) => a + t.pcm.length + pause, 0), out = new Float32Array(len);
+  let o = 0; for (const t of teile) { out.set(t.pcm, o); o += t.pcm.length + pause; }
+  return { pcm: out, rate };
+}
+
+// ---------- Engine: Gerätestimme (Web Speech) ----------
+function geraet(lang) {
+  return {
+    stimmen: () => speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith(lang)),
+    sag(text, name) {
+      return new Promise((ok) => {
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.voice = this.stimmen().find((v) => v.name === name) || null; u.lang = lang === "de" ? "de-DE" : "en-GB";
+        const t0 = performance.now();
+        u.onend = u.onerror = () => ok(performance.now() - t0);
+        speechSynthesis.speak(u);
+      });
+    },
+  };
+}
+
+// ---------- Engine: Kokoro Englisch (kokoro-js) ----------
+let kokoroEn = null;
+function kokoroEnglisch() {
+  return {
+    async laden() {
+      if (kokoroEn) return kokoroEn;
+      const { KokoroTTS } = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js");
+      const gpu = !!navigator.gpu && !!(await navigator.gpu.requestAdapter().catch(() => null));
+      kokoroEn = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: gpu ? "fp32" : "q8", device: gpu ? "webgpu" : "wasm" });
+      kokoroEn.geraet = gpu ? "WebGPU, fp32 (326 MB)" : "CPU, q8 (92 MB)";
+      return kokoroEn;
+    },
+    async sag(text, voice) {
+      const teile = [];
+      for (const satz of saetze(text)) { const a = await kokoroEn.generate(satz, { voice }); teile.push({ pcm: a.audio, rate: a.sampling_rate }); }
+      return verbinde(teile);
+    },
+  };
+}
+
+// ---------- Engine: Kokoro Deutsch (Victoria / Martin, eigene Lautschrift) ----------
+let ort = null;
+async function ortLaden() {
+  if (ort) return ort;
+  ort = await import("https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.mjs");
+  ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? 4 : 1;
+  return ort;
+}
+let woerterbuch = null, vocab = null;
+async function g2pLaden() {
+  if (woerterbuch) return;
+  const B = "https://huggingface.co/OxReD112/kokoro-german-victoria-web/resolve/main/";
+  [woerterbuch, vocab] = await Promise.all([fetch(B + "dict_de.json").then((r) => r.json()), fetch(B + "vocab_index.json").then((r) => r.json()).then((j) => j.vocab)]);
+}
+// Wort -> Lautschrift: Wörterbuch, sonst in bekannte Teile zerlegen (Arbeits|maschine), sonst grobe Regeln
+function zerlege(w, tiefe = 0) {
+  if (woerterbuch[w]) return woerterbuch[w];
+  if (tiefe > 3 || w.length < 6) return null;
+  for (let i = w.length - 3; i >= 3; i--) {
+    const links = w.slice(0, i), rechts = w.slice(i);
+    let L = woerterbuch[links];
+    if (!L && /[s]$/.test(links) && woerterbuch[links.slice(0, -1)]) L = woerterbuch[links.slice(0, -1)] + "s"; // Fugen-s
+    if (!L) continue;
+    const R = zerlege(rechts, tiefe + 1);
+    if (R) return L + R.replace(/ˈ/g, "ˌ");
+  }
+  return null;
+}
+function regeln(w) {
+  const R = [["sch", "ʃ"], ["tsch", "ʧ"], ["ch", "ç"], ["ei", "I"], ["ai", "I"], ["au", "W"], ["eu", "ɔø"], ["äu", "ɔø"], ["ie", "iː"], ["qu", "kv"], ["ck", "k"], ["ph", "f"], ["th", "t"], ["ng", "ŋ"], ["ß", "s"], ["ä", "ɛ"], ["ö", "ø"], ["ü", "y"], ["z", "ʦ"], ["w", "v"], ["v", "f"], ["y", "y"], ["c", "k"], ["x", "ks"], ["r", "ɾ"], ["e", "ə"]];
+  let out = "", i = 0;
+  while (i < w.length) { const r = R.find(([a]) => w.startsWith(a, i)); if (r) { out += r[1]; i += r[0].length; } else { out += w[i]; i++; } }
+  return "ˈ" + out;
+}
+function phoneme(text) {
+  return text.toLowerCase().replace(/[–—]/g, ",").split(/([^a-zäöüß]+)/).map((teil) => {
+    // Zwischenräume: Satzzeichen behalten, sonst ein Leerzeichen
+    if (!/[a-zäöüß]/.test(teil)) { const z = teil.replace(/[^,.!?;:]/g, ""); return z ? z + " " : " "; }
+    return zerlege(teil) || regeln(teil);
+  }).join("").replace(/\s+/g, " ").trim();
+}
+// in Stücke ≤ 70 Zeichen Lautschrift (Modell: max. 128 Token / 5 s Ton)
+function stuecke(text) {
+  const out = [];
+  for (const satz of saetze(text)) {
+    let rest = satz.split(/(?<=,)\s*/);
+    let akt = "";
+    for (const t of rest) { const neu = akt ? akt + " " + t : t; if (phoneme(neu).length > 70 && akt) { out.push(akt); akt = t; } else akt = neu; }
+    if (akt) out.push(akt);
+  }
+  return out;
+}
+function kokoroDeutsch(name, basis, graph, daten, stimme, groesse) {
+  let sitzung = null, ref = null;
+  return {
+    async laden() {
+      if (sitzung) return;
+      const o = await ortLaden(); await g2pLaden();
+      ref = new Float32Array(await (await fetch(basis + stimme)).arrayBuffer());
+      const gpu = !!navigator.gpu && !!(await navigator.gpu.requestAdapter().catch(() => null));
+      const opt = (ep) => ({ executionProviders: [ep], externalData: [{ path: daten, data: basis + daten }] });
+      try { sitzung = await o.InferenceSession.create(basis + graph, opt(gpu ? "webgpu" : "wasm")); this.geraet = gpu ? "WebGPU" : "CPU"; }
+      catch (e) { console.warn("WebGPU ging nicht:", e); sitzung = await o.InferenceSession.create(basis + graph, opt("wasm")); this.geraet = "CPU (WebGPU ging nicht)"; }
+    },
+    geraetInfo() { return this.geraet; },
+    async sag(text, zeigePhoneme) {
+      const teile = [], ps = [];
+      for (const st of stuecke(text)) {
+        const p = phoneme(st); ps.push(p);
+        const ids = [0, ...[...p].map((c) => vocab[c]).filter((x) => x !== undefined), 0].slice(0, 128);
+        const inp = new BigInt64Array(128), maske = new BigInt64Array(128);
+        ids.forEach((x, i) => { inp[i] = BigInt(x); maske[i] = 1n; });
+        const r = await sitzung.run({
+          input_ids: new ort.Tensor("int64", inp, [1, 128]), attention_mask: new ort.Tensor("int64", maske, [1, 128]),
+          ref_s: new ort.Tensor("float32", ref, [1, 256]), speed: new ort.Tensor("float32", new Float32Array([1]), [1]),
+          random_phases: new ort.Tensor("float32", Float32Array.from({ length: 9 }, Math.random), [1, 9]),
+        });
+        const len = Number(r.audio_length_samples.data[0]);
+        teile.push({ pcm: r.audio.data.slice(0, len), rate: 24000 });
+      }
+      zeigePhoneme(ps.join(" | "));
+      return verbinde(teile);
+    },
+  };
+}
+
+// ---------- Zeilen ----------
+function zeile(ziel, { titel, info, groesse, engine, auswahl, textId, phon }) {
+  const el = h(`<div class="card zeile"><div><b>${titel}</b>${groesse ? `<span class="tag">${groesse}</span>` : ""}
+    ${auswahl ? `<div style="margin-top:4px"><select></select></div>` : ""}</div>
+    <button class="primary">▶</button><div class="info">${info}</div><div class="mess"></div>${phon ? `<details><summary>Lautschrift</summary><code></code></details>` : ""}</div>`);
+  const mess = el.querySelector(".mess"), knopf = el.querySelector("button"), sel = el.querySelector("select");
+  if (auswahl) { const fuell = () => { sel.innerHTML = auswahl().map((v) => `<option>${v}</option>`).join("") || "<option>keine gefunden</option>"; }; fuell(); speechSynthesis && speechSynthesis.addEventListener && speechSynthesis.addEventListener("voiceschanged", fuell); }
+  let geladen = false;
+  knopf.onclick = async () => {
+    audio(); knopf.disabled = true;
+    try {
+      const text = $("#" + textId).value;
+      let lade = 0;
+      if (!geladen && engine.laden) { mess.textContent = "Lade …"; const t0 = performance.now(); await engine.laden(); lade = performance.now() - t0; geladen = true; }
+      mess.textContent = "Rechne …";
+      const t0 = performance.now();
+      const r = await engine.sag(text, sel ? sel.value : (p) => { const c = el.querySelector("code"); if (c) c.textContent = p; });
+      const rechnen = performance.now() - t0;
+      if (typeof r === "number") { mess.innerHTML = `gesprochen in ${s(r)} (Gerät, kein Rechnen im Browser)`; return; }
+      const dauer = (r.pcm.length / r.rate) * 1000, rtf = rechnen / dauer;
+      mess.innerHTML = `${lade ? `Laden ${s(lade)} · ` : ""}Rechnen ${s(rechnen)} für ${s(dauer)} Ton · Echtzeit-Faktor <b class="${rtf < 0.5 ? "gut" : rtf > 1 ? "langsam" : ""}">${rtf.toFixed(2).replace(".", ",")}</b>${engine.geraetInfo ? " · " + engine.geraetInfo() : ""}`;
+      await spiele(r.pcm, r.rate);
+    } catch (e) { mess.textContent = "⚠️ " + e.message; console.error(e); }
+    finally { knopf.disabled = false; }
+  };
+  $(ziel).append(el);
+}
+
+const gDe = geraet("de"), gEn = geraet("en"), kEn = kokoroEnglisch();
+kEn.geraetInfo = () => kokoroEn && kokoroEn.geraet;
+const VIC = "https://huggingface.co/OxReD112/kokoro-german-victoria-web/resolve/main/";
+const MAR = "https://huggingface.co/soniqo/Kokoro-82M-German-Martin-ONNX/resolve/main/";
+
+zeile("#de", { titel: "Kokoro · Victoria", groesse: "85 MB", textId: "text-de", phon: true, info: "Kokoro-82M, deutsch nachtrainiert (kikiri-tts), weiblich, 8-Bit fürs Web. Aussprache: Wörterbuch + Zerlegung (Test).", engine: kokoroDeutsch("Victoria", VIC, "kokoro-e2e-int8.onnx", "kokoro-e2e-int8.onnx.data", "voices/df_victoria.bin") });
+zeile("#de", { titel: "Kokoro · Martin", groesse: "166 MB", textId: "text-de", phon: true, info: "Kokoro-82M, deutsch nachtrainiert, männlich (fp16).", engine: kokoroDeutsch("Martin", MAR, "kokoro-e2e.onnx", "kokoro-e2e.onnx.data", "voices/dm_martin.bin") });
+zeile("#de", { titel: "Piper · Thorsten", groesse: "63 MB", textId: "text-de", info: "Aktuelle Standardstimme im Spiel.", engine: piper("de_DE-thorsten-medium") });
+zeile("#de", { titel: "Piper · Thorsten fröhlich", groesse: "77 MB", textId: "text-de", info: "Thorsten emotional, Sprecher „amused“.", engine: piper("de_DE-thorsten_emotional-medium#0") });
+zeile("#de", { titel: "Gerätestimme", textId: "text-de", info: "Eingebaute Stimme von Mac/iPad (kein Download, offline).", engine: { sag: (t, n) => gDe.sag(t, n) }, auswahl: () => gDe.stimmen().map((v) => v.name) });
+
+zeile("#en", { titel: "Kokoro · englisch", groesse: "92–326 MB", textId: "text-en", info: "Original-Kokoro mit britischen Stimmen (bf = weiblich, bm = männlich).", engine: { laden: () => kEn.laden(), sag: (t, v) => kEn.sag(t, v), geraetInfo: kEn.geraetInfo }, auswahl: () => ["bf_emma", "bf_isabella", "bf_alice", "bf_lily", "bm_george", "bm_lewis", "bm_daniel", "bm_fable", "af_heart", "af_bella"] });
+zeile("#en", { titel: "Piper · Jenny", groesse: "63 MB", textId: "text-en", info: "Aktuelle englische Standardstimme im Spiel (britisch).", engine: piper("en_GB-jenny_dioco-medium") });
+zeile("#en", { titel: "Piper · Alan", groesse: "63 MB", textId: "text-en", info: "Britisch, männlich.", engine: piper("en_GB-alan-medium") });
+zeile("#en", { titel: "Gerätestimme", textId: "text-en", info: "Eingebaute englische Stimme von Mac/iPad.", engine: { sag: (t, n) => gEn.sag(t, n) }, auswahl: () => gEn.stimmen().map((v) => v.name) });
+</script>
+</body>
+</html>

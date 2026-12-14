@@ -40,6 +40,10 @@
     td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .fehlerliste { color: var(--muted); font-size: .78rem; }
     .leer-hinweis { color: var(--muted); font-size: .9rem; }
+    .emp { margin: .3em 0; padding-left: 1.1em; } .emp li { margin: .3em 0; }
+    .lernstand td { vertical-align: middle; }
+    .bh { display: inline-block; width: 70px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; vertical-align: middle; margin-right: 6px; }
+    .bh i { display: block; height: 100%; }
   </style>
 </head>
 <body>
@@ -61,8 +65,13 @@
   const KEY = "muj:eltern";
   const app = document.getElementById("app");
   const ICON = { Mara: "🦊", Jakob: "🦉" };
-  const MODI = { sortieren: "Maschinen sortieren", richtigfalsch: "Stimmt das?", elemente: "Funktionselemente", karten: "Lernkarten" };
-  const SPIELE = { maschinen: "Maschinen-Detektiv" };
+  // Spiele und ihre Modi (neues Spiel: hier eintragen)
+  const SPIELE = {
+    maschinen: { name: "⚙️ Maschinen-Detektiv", modi: { sortieren: "Maschinen sortieren", richtigfalsch: "Stimmt das?", elemente: "Funktionselemente", karten: "Lernkarten" } },
+    englisch: { name: "🇬🇧 Englisch-Vokabeln", modi: { "de-en": "Deutsch → Englisch", "en-de": "Englisch → Deutsch", verben: "Unregelmäßige Verben" } },
+    rechnen: { name: "✏️ Schriftlich dividieren", modi: { "division-1": "Ohne Komma", "division-2": "Mit Komma", "division-3": "Nullen anhängen" } },
+  };
+  const modusName = (s) => ((SPIELE[s.spiel] || {}).modi || {})[s.modus] || s.modus;
 
   const lies = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   const schreib = (v) => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch (e) {} };
@@ -131,10 +140,27 @@
     const [art, ...rest] = key.split(":");
     const name = rest.join(":");
     if (art === "karte") return `„${name}“`;
-    return ["art", "rf", "el"].includes(art) ? name : key;
+    if (art === "verb") return `${name} (Verb)`;
+    if (art === "div") { const [a, d] = rest; return `${a} : ${d}`; }
+    return ["art", "rf", "el", "vok"].includes(art) ? name : key;
   }
 
-  function kindKarte(kind, sitzungen, staende) {
+  // Tutor: Empfehlungen + Lernziele (vom Server berechnet, siehe server/pb_hooks/tutor.pb.js)
+  function tutorBlock(t) {
+    if (!t) return "";
+    const ICON = { wiederholen: "🔁", ueben: "💪", auffrischen: "🧠", neu: "✨" };
+    const emp = t.empfehlungen.map((e) => `<li>${ICON[e.art] || "⭐"} <b>${esc(e.titel)}</b> – <span class="muted">${esc(e.grund)}</span></li>`).join("");
+    const zeilen = t.ziele.filter((z) => z.runden).map((z) => {
+      const b = Math.round((z.beherrschung || 0) * 100);
+      const farbe = b >= 80 ? "var(--ok)" : b >= 60 ? "#f08c00" : "var(--bad)";
+      return `<tr><td>${esc(z.titel)}</td><td><div class="bh"><i style="width:${b}%;background:${farbe}"></i></div><small>${b} %</small></td>
+        <td class="num">${z.runden}</td><td>${seit(z.zuletzt)}</td><td class="num">${z.faellig.length || "–"}</td></tr>`;
+    }).join("");
+    return `<h3>🧑‍🏫 Tutor empfiehlt</h3>${emp ? `<ul class="emp">${emp}</ul>` : '<div class="leer-hinweis">Noch keine Empfehlung.</div>'}
+      ${zeilen ? `<h3>Lernstand</h3><table class="lernstand"><thead><tr><th>Lernziel</th><th>Beherrschung</th><th>Runden</th><th>zuletzt</th><th>fällig</th></tr></thead><tbody>${zeilen}</tbody></table>` : ""}`;
+  }
+
+  function kindKarte(kind, sitzungen, staende, tutor) {
     const heute = tag(new Date());
     const woche = heute - 6 * 86400000;
     const s14 = sitzungen.filter((s) => tag(new Date(s.created)) > heute - 14 * 86400000);
@@ -143,9 +169,9 @@
     const summe = (xs, f) => xs.reduce((a, x) => a + (x[f] || 0), 0);
     const quote = (xs) => { const f = summe(xs, "fragen"); return f ? Math.round((100 * summe(xs, "richtig")) / f) + " %" : "–"; };
 
-    const stand = staende.find((s) => s.spiel === "maschinen");
-    const st = (stand && stand.stand) || {};
-    const zuletzt = [stand && stand.updated, sitzungen[0] && sitzungen[0].created].filter(Boolean).sort().pop();
+    const standVon = (spiel) => ((staende.find((s) => s.spiel === spiel) || {}).stand) || {};
+    const st = standVon("maschinen");
+    const zuletzt = [...staende.map((s) => s.updated), sitzungen[0] && sitzungen[0].created].filter(Boolean).sort().pop();
     const jetzt = zuletzt && Date.now() - new Date(zuletzt) < 10 * 60000;
 
     // Balken: Minuten je Tag, 14 Tage
@@ -156,14 +182,18 @@
     const tagNamen = tage.map((t) => `<span>${"SMDMDFS"[new Date(t).getDay()]}</span>`).join("");
 
     // Modi: Sterne + Trefferquote (14 Tage)
-    const modiZeilen = Object.entries(MODI).map(([id, n]) => {
-      const xs = s14.filter((s) => s.modus === id);
-      const sterne = id === "karten" ? "" : "★".repeat((st.sterne || {})[id] || 0) + "☆".repeat(3 - ((st.sterne || {})[id] || 0));
-      return `<span>${n}</span><span class="stars" style="color:#f08c00">${sterne}</span><span class="quote">${xs.length ? `${xs.length}× · ${quote(xs)}` : "–"}</span>`;
-    }).join("");
+    const spielBlock = (spiel) => {
+      const sst = standVon(spiel);
+      const zeilen = Object.entries(SPIELE[spiel].modi).map(([id, n]) => {
+        const xs = s14.filter((s) => (s.spiel || "maschinen") === spiel && s.modus === id);
+        const sterne = id === "karten" ? "" : "★".repeat((sst.sterne || {})[id] || 0) + "☆".repeat(3 - ((sst.sterne || {})[id] || 0));
+        return `<span>${n}</span><span class="stars" style="color:#f08c00">${sterne}</span><span class="quote">${xs.length ? `${xs.length}× · ${quote(xs)}` : "–"}</span>`;
+      }).join("");
+      return `<h3>${SPIELE[spiel].name}</h3><div class="modi">${zeilen}</div>`;
+    };
 
     // Schwachstellen aus dem Spielstand
-    const schwach = Object.entries(st.items || {})
+    const schwach = Object.keys(SPIELE).flatMap((sp) => Object.entries(standVon(sp).items || {}))
       .filter(([, v]) => v.f > 0)
       .map(([k, v]) => ({ k, v, score: v.f - v.r * 0.5 }))
       .filter((x) => x.score > 0)
@@ -175,7 +205,7 @@
 
     const zeilen = sitzungen.slice(0, 15).map((s) => `<tr>
       <td>${zeit(s.created)}</td>
-      <td>${esc(MODI[s.modus] || s.modus)}${s.abgebrochen ? ' <span class="muted">(abgebrochen)</span>' : ""}<div class="fehlerliste">${(s.fehler || []).map(lesbar).map(esc).join(", ")}</div></td>
+      <td>${s.sprache ? '<span title="mit Sprache gespielt">🎙️</span> ' : ""}${esc(modusName(s))}${s.abgebrochen ? ' <span class="muted">(abgebrochen)</span>' : ""}<div class="fehlerliste">${(s.fehler || []).map(lesbar).map(esc).join(", ")}</div></td>
       <td class="num">${s.richtig}/${s.fragen}</td>
       <td class="num">${dauer(s.dauer_s)}</td></tr>`).join("");
 
@@ -187,11 +217,11 @@
         <div class="kpi"><b>${wocheS.length} · ${dauer(summe(wocheS, "dauer_s"))}</b><span>7 Tage: Runden · Zeit</span></div>
         <div class="kpi"><b>${quote(wocheS)}</b><span>7 Tage: richtig</span></div>
       </div>
+      ${tutorBlock(tutor)}
       <h3>Übungszeit, 14 Tage</h3>
       <div class="balken">${balken}</div><div class="tage">${tagNamen}</div>
-      <h3>${SPIELE.maschinen}</h3>
-      <div class="modi">${modiZeilen}</div>
-      <h3>Lernkartei (gesehene Karten)</h3>
+      ${Object.keys(SPIELE).map(spielBlock).join("")}
+      <h3>Lernkartei Maschinen (gesehene Karten)</h3>
       <div class="faecher">${fach.map((c, i) => `<div>Fach ${i + 1}<b>${c}</b></div>`).join("")}</div>
       <h3>Hier hakt es noch</h3>
       ${schwach ? `<div class="schwach">${schwach}</div>` : '<div class="leer-hinweis">Noch keine Fehler – oder noch nicht gespielt.</div>'}
@@ -210,8 +240,9 @@
         alle("sitzungen", `sort=-created&filter=${encodeURIComponent(`created >= "${seit30}"`)}`),
         alle("spielstaende", ""),
       ]);
-      app.innerHTML = `<div class="kinder">${kinder.map((k) => kindKarte(k,
-        sitzungen.filter((s) => s.kind === k.id), staende.filter((s) => s.kind === k.id))).join("")}</div>`;
+      const tutoren = await Promise.all(kinder.map((k) => api(`/lernen/tutor?kind=${k.id}`).catch(() => null)));
+      app.innerHTML = `<div class="kinder">${kinder.map((k, i) => kindKarte(k,
+        sitzungen.filter((s) => s.kind === k.id), staende.filter((s) => s.kind === k.id), tutoren[i])).join("")}</div>`;
       document.getElementById("stand").textContent = "Stand " + new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
     } catch (e) {
       if (e.message !== "abgemeldet") app.innerHTML = `<p class="card">Server nicht erreichbar (${esc(e.message)}).</p>`;

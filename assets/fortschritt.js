@@ -6,6 +6,8 @@
 //   Fortschritt.laden(spiel)            -> Spielstand (Objekt), sofort aus dem Browser
 //   Fortschritt.speichern(spiel, stand) -> speichert lokal und schickt es an den Server
 //   Fortschritt.sync(spiel, neuZeichnen)-> holt den Serverstand; ruft neuZeichnen(), wenn er neuer war
+//   Fortschritt.pruefe({frage, loesung, antwort, optionen}) -> Urteil von Haiku oder null
+//   Fortschritt.pruefeBild({aufgabe, loesung, bild}) -> Handschrift-Prüfung oder null
 //   Fortschritt.spielerWahl(el, onChange)
 (function () {
   const API = "https://lernen.juliejulie.duckdns.org/api";
@@ -40,7 +42,7 @@
     return res.status === 204 ? {} : res.json();
   }
 
-  async function anmelden(name, geheimwort) {
+  async function anmelden(name, geheimwort) { // nur noch als Reserve, die Kinder melden sich ohne Geheimwort an
     const res = await fetch(API + "/collections/kinder/auth-with-password", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ identity: name, password: geheimwort }),
@@ -51,7 +53,7 @@
     return true;
   }
 
-  // Anmeldung ohne Geheimwort (die Seite ist nur im Heimnetz erreichbar, siehe server/pb_hooks/anmelden.pb.js im Branch sprache)
+  // Anmeldung ohne Geheimwort (die Seite ist nur im Heimnetz erreichbar, siehe server/pb_hooks/anmelden.pb.js)
   async function anmeldenOhne(name) {
     try {
       const res = await fetch(API + "/lernen/anmelden", {
@@ -141,6 +143,55 @@
       ausgang.push({ spiel, ...daten });
       schreib(`ausgang:${name}`, ausgang.slice(-100));
       sitzungenSenden(name);
+    },
+
+    // Gesprochene Antwort vom Server (Claude Haiku) prüfen lassen.
+    // -> {urteil, gewaehlt, rueckmeldung} oder null (Gast, offline, keine Prüfung eingerichtet)
+    async pruefe({ frage, loesung, antwort, optionen, fach }) {
+      const name = this.spieler();
+      if (!this.angemeldet(name)) return null;
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 12000);
+        const k = konto(name);
+        const res = await fetch(API + "/lernen/pruefen", {
+          method: "POST", signal: ctrl.signal,
+          headers: { "Content-Type": "application/json", Authorization: k.token },
+          body: JSON.stringify({ frage, loesung, antwort, optionen, fach }),
+        });
+        clearTimeout(t);
+        return res.ok ? await res.json() : null;
+      } catch (e) { return null; }
+    },
+
+    // Foto eines Rechenblatts prüfen lassen (Handschrift, Bild-Modell über OpenRouter).
+    // -> {gelesen, richtig, rechenweg_ok, hinweis, rueckmeldung} | {fehler} | null (Gast/offline)
+    async pruefeBild({ aufgabe, loesung, bild }) {
+      const name = this.spieler();
+      if (!this.angemeldet(name)) return null;
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 45000);
+        const res = await fetch(API + "/lernen/bild-pruefen", {
+          method: "POST", signal: ctrl.signal,
+          headers: { "Content-Type": "application/json", Authorization: konto(name).token },
+          body: JSON.stringify({ aufgabe, loesung, bild }),
+        });
+        clearTimeout(t);
+        return res.ok ? await res.json() : { fehler: res.status === 503 ? "nicht eingerichtet" : "HTTP " + res.status };
+      } catch (e) { return null; }
+    },
+
+    // Tutor: Lernstand und Empfehlungen vom Server (für Eltern: kind = id, Token übergeben)
+    async tutor({ kind, token } = {}) {
+      const name = this.spieler();
+      if (!token && !this.angemeldet(name)) return null;
+      try {
+        const res = await fetch(API + "/lernen/tutor" + (kind ? "?kind=" + encodeURIComponent(kind) : ""), {
+          headers: { Authorization: token || konto(name).token },
+        });
+        return res.ok ? await res.json() : null;
+      } catch (e) { return null; }
     },
 
     async sync(spiel, neuZeichnen) {

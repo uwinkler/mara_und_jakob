@@ -41,11 +41,13 @@ routerAdd("POST", "/api/lernen/pruefen", (e) => {
     "- teilweise: etwas Wichtiges stimmt, aber etwas Wesentliches fehlt oder ist falsch.",
     "- falsch: inhaltlich falsch.",
     "- unklar: leer, nur Geräusche, nichts mit der Frage zu tun, oder das Kind sagt, dass es nicht weiß.",
-    "Wenn Antwortmöglichkeiten angegeben sind: setze gewaehlt auf die id der Möglichkeit, die das Kind gemeint hat (sonst leer). Das Urteil ist dann richtig, wenn diese Möglichkeit zur Musterlösung passt.",
+    "Wenn Antwortmöglichkeiten angegeben sind (dann gibt es keine Musterlösung): du ordnest nur zu. Urteil dann: richtig, wenn eine Möglichkeit klar gemeint ist, sonst unklar. Setze gewaehlt auf die id der Möglichkeit, die das Kind GESAGT hat – entscheide das nur nach dem erkannten Text, nicht danach, was richtig wäre. Ein Wortteil, der nur zufällig in einem längeren Wort steckt (z. B. arbeit in informationsverarbeitend), zählt nicht. Passt der Text zu keiner Möglichkeit, lass gewaehlt leer. rueckmeldung dann leer.",
     "rueckmeldung: ein bis zwei kurze Sätze, die dem Kind vorgelesen werden. Duzen, freundlich, ermutigend, nicht übertrieben. Bei teilweise oder falsch nenne knapp das Wichtigste der richtigen Lösung. Bei unklar bitte freundlich, es noch einmal zu sagen. Keine Emojis, keine Aufzählungen, keine Abkürzungen wie z. B.",
   ].join("\n");
 
-  const daten = "<frage>" + frage + "</frage>\n<musterloesung>" + loesung + "</musterloesung>\n"
+  // Mit Antwortmöglichkeiten nur zuordnen, OHNE Musterlösung – sonst wählt das Modell gern die
+  // richtige statt der gesagten Möglichkeit. Ob es stimmt, prüft das Spiel selbst.
+  const daten = "<frage>" + frage + "</frage>\n" + (optionen.length ? "" : "<musterloesung>" + loesung + "</musterloesung>\n")
     + (optionen.length ? "<moeglichkeiten>" + optionen.map((o) => o.id + ": " + o.text).join("; ") + "</moeglichkeiten>\n" : "")
     + "<antwort>" + antwort + "</antwort>";
 

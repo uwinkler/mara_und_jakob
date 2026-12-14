@@ -1,0 +1,28 @@
+#!/bin/sh
+# Lernspiele nur aus dem Heimnetz: schreibt die erlaubten Adressen für Caddy und lädt neu, wenn sie sich ändern.
+# Anfragen aus dem eigenen Netz kommen über den Router mit der eigenen öffentlichen IP an (Hairpin-NAT) –
+# deshalb sind neben privaten Adressen die aktuelle öffentliche IPv4 und das eigene IPv6-Präfix erlaubt.
+# Liegt auf julie unter /usr/local/sbin/lernen-heimnetz, läuft per systemd-Timer alle 5 Minuten.
+set -eu
+ZIEL=/root/home-assistant/caddy/config/heimnetz.caddy
+v4=$(curl -fsS -4 -m 10 https://api.ipify.org || true)
+v6=$(ip -6 addr show scope global | awk '/inet6 2/{print $2; exit}' | cut -d/ -f1 | awk -F: '{print $1":"$2":"$3":"$4"::/64"}')
+erlaubt="private_ranges 127.0.0.1/8 ::1"
+case "$v4" in *.*.*.*) erlaubt="$erlaubt $v4/32" ;; esac
+[ -n "$v6" ] && erlaubt="$erlaubt $v6"
+neu=$(cat <<EOT
+# automatisch erzeugt von /usr/local/sbin/lernen-heimnetz – nicht von Hand ändern
+(heimnetz) {
+	@draussen not remote_ip $erlaubt
+	handle @draussen {
+		respond "Die Lernspiele gibt es nur zu Hause im WLAN." 403
+	}
+}
+EOT
+)
+if [ ! -f "$ZIEL" ] || [ "$(cat "$ZIEL")" != "$neu" ]; then
+  # öffentliche IP nicht ermittelt und Datei existiert: alte Freigabe behalten statt alles zu sperren
+  if [ -z "$v4" ] && [ -f "$ZIEL" ]; then exit 0; fi
+  printf '%s\n' "$neu" > "$ZIEL"
+  docker exec caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 && logger -t lernen-heimnetz "Freigabe: $erlaubt"
+fi

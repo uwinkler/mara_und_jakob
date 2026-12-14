@@ -42,7 +42,7 @@
     return res.status === 204 ? {} : res.json();
   }
 
-  async function anmelden(name, geheimwort) {
+  async function anmelden(name, geheimwort) { // nur noch als Reserve, die Kinder melden sich ohne Geheimwort an
     const res = await fetch(API + "/collections/kinder/auth-with-password", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ identity: name, password: geheimwort }),
@@ -51,6 +51,19 @@
     const d = await res.json();
     schreib(`konto:${name}`, { token: d.token, id: d.record.id });
     return true;
+  }
+
+  // Anmeldung ohne Geheimwort (die Seite ist nur im Heimnetz erreichbar, siehe server/pb_hooks/anmelden.pb.js)
+  async function anmeldenOhne(name) {
+    try {
+      const res = await fetch(API + "/lernen/anmelden", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+      });
+      if (!res.ok) return false;
+      const d = await res.json();
+      schreib(`konto:${name}`, { token: d.token, id: d.record.id });
+      return true;
+    } catch (e) { return false; }
   }
 
   async function erneuern(name) {
@@ -209,29 +222,6 @@
         : Fortschritt.angemeldet(n) ? STATUS_TEXT[status] || "" : "";
     }
 
-    function zeigeLogin(name) {
-      form.innerHTML = "";
-      form.style.display = "flex";
-      const inp = document.createElement("input");
-      inp.type = "password"; inp.placeholder = `Geheimwort für ${name}`; inp.autocomplete = "current-password";
-      inp.style.cssText = "font:inherit;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);min-width:0;flex:1 1 160px";
-      const ok = document.createElement("button"); ok.className = "primary"; ok.textContent = "Anmelden";
-      const spaeter = document.createElement("button"); spaeter.type = "button"; spaeter.textContent = "Nur hier speichern";
-      const fehler = document.createElement("div"); fehler.className = "small"; fehler.style.cssText = "color:var(--bad);flex-basis:100%;text-align:right";
-      form.append(inp, ok, spaeter, fehler);
-      inp.focus();
-      spaeter.onclick = () => { form.style.display = "none"; zeigeInfo(); };
-      form.onsubmit = async (ev) => {
-        ev.preventDefault();
-        ok.disabled = true; fehler.textContent = "";
-        let erfolgreich = false;
-        try { erfolgreich = await anmelden(name, inp.value.trim()); } catch (e) { fehler.textContent = "Keine Verbindung zum Server."; }
-        ok.disabled = false;
-        if (erfolgreich) { form.style.display = "none"; render(); onChange && onChange(name); }
-        else if (!fehler.textContent) { fehler.textContent = "Das Geheimwort stimmt nicht."; inp.select(); }
-      };
-    }
-
     function render() {
       chips.innerHTML = "";
       const akt = Fortschritt.spieler();
@@ -243,7 +233,12 @@
         b.onclick = () => {
           Fortschritt.setzeSpieler(n);
           render();
-          if (n !== "Gast" && !Fortschritt.angemeldet(n)) zeigeLogin(n); else form.style.display = "none";
+          form.style.display = "none";
+          if (n !== "Gast" && !Fortschritt.angemeldet(n)) {
+            info.textContent = "Melde an …";
+            anmeldenOhne(n).then((ok) => { render(); if (!ok) info.textContent = "📴 Server nicht erreichbar – wird nur hier gespeichert"; onChange && onChange(n); });
+            return;
+          }
           onChange && onChange(n);
         };
         chips.appendChild(b);
@@ -253,6 +248,7 @@
     render();
     const akt = Fortschritt.spieler();
     if (Fortschritt.angemeldet(akt)) erneuern(akt);
+    else if (akt && akt !== "Gast") anmeldenOhne(akt).then((ok) => { if (ok) { render(); onChange && onChange(akt); } });
   };
 
   window.Fortschritt = Fortschritt;

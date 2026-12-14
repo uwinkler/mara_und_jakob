@@ -3,6 +3,8 @@
 Kleine statische Lernseiten zum Üben für die Schule – ohne Anmeldung, ohne Server.
 Online: https://lernen.juliejulie.duckdns.org/ (auf julie, seit 2026-12-14; die alte Adresse uwinkler.github.io/mara_und_jakob leitet nur noch dorthin weiter, Branch `weiterleitung`).
 
+**Nur im Heimnetz** (seit 2026-12-14): Caddy lässt nur private Adressen und die eigene öffentliche IP/das eigene IPv6-Präfix durch (Anfragen aus dem WLAN kommen per Hairpin-NAT mit der öffentlichen IP an). Die Freigabe pflegt `server/julie/lernen-heimnetz` (auf julie `/usr/local/sbin/lernen-heimnetz`, systemd-Timer alle 5 Min., schreibt `caddy/config/heimnetz.caddy`). Von außen: 403. Deshalb melden sich Mara und Jakob **ohne Geheimwort** an (`POST /api/lernen/anmelden`, `server/pb_hooks/anmelden.pb.js`); die Eltern-Übersicht behält ihr Passwort.
+
 Ausliefern: `./deploy.sh live` (Branch `main`) bzw. `./deploy.sh test [branch]` → https://lernen-test.juliejulie.duckdns.org/. Ausgeliefert wird der committete Stand, `version.txt` zeigt welcher.
 
 ## Aufbau

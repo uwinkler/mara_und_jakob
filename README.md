@@ -1,7 +1,9 @@
 # Lernspiele
 
 Kleine statische Lernseiten zum Üben für die Schule – ohne Anmeldung, ohne Server.
-Online: https://uwinkler.github.io/mara_und_jakob/
+Online: https://lernen.juliejulie.duckdns.org/ (auf julie, seit 2026-12-14; die alte Adresse uwinkler.github.io/mara_und_jakob leitet nur noch dorthin weiter, Branch `weiterleitung`).
+
+Ausliefern: `./deploy.sh live` (Branch `main`) bzw. `./deploy.sh test [branch]` → https://lernen-test.juliejulie.duckdns.org/. Ausgeliefert wird der committete Stand, `version.txt` zeigt welcher.
 
 ## Aufbau
 
@@ -29,13 +31,13 @@ Mara und Jakob melden sich einmal pro Gerät mit ihrem Geheimwort an. Danach wir
 zusätzlich auf julie gespeichert (PocketBase, `/root/lernspiele`, https://lernen.juliejulie.duckdns.org)
 und auf allen Geräten abgeglichen – der neuere Stand gewinnt. Als Gast oder ohne Netz bleibt alles im Browser.
 
-- Nach außen offen sind nur Login (`kinder`) und die eigenen Spielstände (`spielstaende`); CORS nur für uwinkler.github.io.
+- Nach außen offen sind nur Login (`kinder`) und die eigenen Spielstände (`spielstaende`); Seite und API liegen auf derselben Adresse; CORS braucht nur noch die Testseite (und uwinkler.github.io für die Übergangszeit).
 - Admin-Oberfläche: `ssh -L 8090:localhost:8090 julie`, dann http://localhost:8090/_/
 - Geheimwörter und Admin-Zugang: `ssh julie sudo cat /root/lernspiele/zugang.txt`
 
 ## Eltern-Übersicht
 
-https://uwinkler.github.io/mara_und_jakob/eltern/ – Anmeldung mit dem Eltern-Konto (`eltern`, Name „Uli“, Passwort in `zugang.txt`).
+https://lernen.juliejulie.duckdns.org/eltern/ – Anmeldung mit dem Eltern-Konto (`eltern`, Name „Uli“, Passwort in `zugang.txt`).
 Jede gespielte Runde (auch abgebrochene) landet als Datensatz in `sitzungen` (Modus, Dauer, richtig/Fragen, falsche Aufgaben).
 Die Seite zeigt je Kind: zuletzt aktiv / „spielt gerade“, Runden und Zeit heute und in 7 Tagen, Übungszeit der letzten 14 Tage,
 Sterne und Trefferquote je Modus, Lernkartei-Fächer, die häufigsten Fehler und die letzten Runden. Sie aktualisiert sich jede Minute.

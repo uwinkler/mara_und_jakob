@@ -87,9 +87,17 @@
       setzeStatus("sendet");
       try {
         const stand = lies(`stand:${name}:${spiel}`, {});
-        let rec = lies(`rec:${name}:${spiel}`, null) || (await holeDatensatz(name, spiel))?.id;
-        if (rec) await api("PATCH", `/collections/spielstaende/records/${rec}`, { stand }, name);
-        else rec = (await api("POST", "/collections/spielstaende/records", { kind: konto(name).id, spiel, stand }, name)).id;
+        const patch = (id) => api("PATCH", `/collections/spielstaende/records/${id}`, { stand }, name);
+        let rec = lies(`rec:${name}:${spiel}`, null), fertig = false;
+        if (rec) {
+          // gemerkter Eintrag kann auf dem Server verschwunden sein -> dann neu suchen/anlegen
+          try { await patch(rec); fertig = true; } catch (e) { if (e.message !== "HTTP 404") throw e; rec = null; }
+        }
+        if (!fertig) {
+          const vorhanden = await holeDatensatz(name, spiel);
+          if (vorhanden) { rec = vorhanden.id; await patch(rec); }
+          else rec = (await api("POST", "/collections/spielstaende/records", { kind: konto(name).id, spiel, stand }, name)).id;
+        }
         schreib(`rec:${name}:${spiel}`, rec);
         setzeStatus("ok");
       } catch (e) { setzeStatus(konto(name) ? "offline" : "lokal"); }

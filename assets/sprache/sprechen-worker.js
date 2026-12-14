@@ -13,12 +13,17 @@ self.onmessage = (ev) => {
     try {
       if (n.typ === "laden") {
         const t0 = performance.now();
+        // Stimme "modell#sprecher", z. B. "de_DE-mls-medium#12"
+        const [modell, sprecher] = n.stimme.split("#");
         piper = await TtsSession.create({
-          voiceId: n.stimme,
+          voiceId: modell,
           progress: (p) => { if (p.url && !p.url.startsWith("tts:")) postMessage({ typ: "fortschritt", datei: p.url, geladen: p.loaded, gesamt: p.total }); },
         });
+        piper.speakerId = Number(sprecher || 0);
         await piper.predict("Hallo.");
         postMessage({ typ: "bereit", ms: performance.now() - t0 });
+      } else if (n.typ === "sprecher") {
+        piper.speakerId = n.nr;
       } else if (n.typ === "sprich") {
         const t0 = performance.now();
         const wav = await (await piper.predict(n.text)).arrayBuffer();

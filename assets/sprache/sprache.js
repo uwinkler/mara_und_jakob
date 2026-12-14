@@ -14,7 +14,22 @@
   const BASIS = new URL(".", document.currentScript.src).href;
   const param = new URLSearchParams(location.search);
   const ASR = param.get("asr") || "auto";
-  const STIMME = param.get("stimme") || "de_DE-thorsten-medium";
+  // Deutsche Piper-Stimmen, die mit dieser Bibliothek laufen ("modell#sprecher").
+  // Die älteren "low"-Stimmen (Kerstin, Ramona, Eva, Karlsson, Pavoque) brechen ab, Thorsten "high" ist zu langsam.
+  // Frauenstimmen aus dem MLS-Modell nach Tonhöhe ausgesucht.
+  const STIMMEN = [
+    { id: "de_DE-thorsten-medium", name: "Thorsten", info: "männlich, klar", mb: 63 },
+    { id: "de_DE-thorsten_emotional-medium#0", name: "Thorsten fröhlich", info: "männlich, gut gelaunt", mb: 77 },
+    { id: "de_DE-thorsten_emotional-medium#6", name: "Thorsten überrascht", info: "männlich, staunend", mb: 77 },
+    { id: "de_DE-thorsten_emotional-medium#7", name: "Thorsten flüstert", info: "männlich, leise", mb: 77 },
+    { id: "de_DE-mls-medium#104", name: "Frauenstimme 1", info: "weiblich", mb: 77 },
+    { id: "de_DE-mls-medium#164", name: "Frauenstimme 2", info: "weiblich", mb: 77 },
+    { id: "de_DE-mls-medium#36", name: "Frauenstimme 3", info: "weiblich", mb: 77 },
+    { id: "de_DE-mls-medium#56", name: "Männerstimme 2", info: "männlich, tiefer", mb: 77 },
+  ];
+  const gemerkt = () => { try { return localStorage.getItem("muj:stimme"); } catch (e) { return null; } };
+  let STIMME = param.get("stimme") || gemerkt() || "de_DE-thorsten-medium";
+  if (!STIMMEN.some((x) => x.id === STIMME) && !param.get("stimme")) STIMME = "de_DE-thorsten-medium";
   const DEBUG = param.has("debug");
 
   let ctx = null, mikro = null, knoten = null, worker = null, piper = null, bereit = null;
@@ -27,6 +42,8 @@
     onZustand: () => {},
     messung,
     aktiv: () => !!bereit,
+    stimmen: STIMMEN,
+    stimme: () => STIMME,
   };
   const zustand = (z, pegel) => { try { S.onZustand(z, pegel); } catch (e) {} };
   const log = (...a) => { if (DEBUG) console.log("[sprache]", ...a); };
@@ -185,55 +202,96 @@
   // In Sätze teilen: der erste Satz klingt schon, während der nächste noch entsteht
   const saetze = (text) => (S.sprechbar(text).match(/[^.!?]+[.!?]*/g) || []).map((x) => x.trim()).filter((x) => /\w/.test(x));
 
+  // Stimme wechseln: alten Sprecher beenden, neuen laden (Sprechen wartet so lange)
+  S.setzeStimme = (id, onFortschritt = () => {}) => {
+    STIMME = id;
+    try { localStorage.setItem("muj:stimme", id); } catch (e) {}
+    if (!bereit) return Promise.resolve();
+    const vorher = bereit;
+    bereit = (async () => {
+      await vorher.catch(() => {});
+      S.stopp();
+      if (sprecher) sprecher.terminate();
+      piper = false;
+      tonCache.clear();
+      zustand("laedt");
+      const t0 = performance.now();
+      await stimmeLaden((d, g, t) => onFortschritt(t ? g / t : 0));
+      messung.stimmeLadenMs = Math.round(performance.now() - t0);
+      zustand("bereit");
+    })();
+    return bereit;
+  };
+
   S.vorbereiten = (text) => { if (bereit && piper && text) saetze(text).forEach((x) => ton(x).catch(() => {})); };
 
-  S.sprich = async (text) => {
+  // Spielt Text ab; liefert {fertig: Promise, stopp()}
+  function spiele(text) {
     const teile = saetze(text || "");
-    if (!teile.length) return;
+    let gestoppt = false, quelle = null;
+    teile.forEach((x) => ton(x).catch(() => {})); // alle anstoßen, Reihenfolge bleibt
+    const fertig = (async () => {
+      zustand("spricht");
+      const t0 = performance.now(); let erster = true;
+      for (const x of teile) {
+        let buf;
+        try { buf = await ton(x); } catch (e) { continue; }
+        if (gestoppt) return;
+        await new Promise((ok) => {
+          quelle = ctx.createBufferSource();
+          quelle.buffer = buf;
+          quelle.connect(ctx.destination);
+          // onended kommt nicht, wenn iOS den Ton anhält – daher zusätzlich nach Uhrzeit
+          const notfall = setTimeout(ok, buf.duration * 1000 + 1500);
+          quelle.onended = () => { clearTimeout(notfall); ok(); };
+          quelle.start();
+          if (erster) { erster = false; messung.bisTonMs = Math.round(performance.now() - t0); }
+        });
+        if (gestoppt) return;
+      }
+    })();
+    return { fertig, stopp: () => { gestoppt = true; if (quelle) try { quelle.stop(); } catch (e) {} } };
+  }
+
+  S.sprich = async (text) => {
+    if (!saetze(text || "").length) return;
     await bereit;
     S.stopp();
     await wach();
-    let abgebrochen = false, quelle = null;
-    abbrechen = () => { abgebrochen = true; if (quelle) try { quelle.stop(); } catch (e) {} };
-    zustand("spricht");
-    const t0 = performance.now(); let erster = true;
-    teile.forEach((x) => ton(x).catch(() => {})); // alle anstoßen, Reihenfolge bleibt
-    for (const x of teile) {
-      const buf = await ton(x);
-      if (abgebrochen) return;
-      await new Promise((ok) => {
-        quelle = ctx.createBufferSource();
-        quelle.buffer = buf;
-        quelle.connect(ctx.destination);
-        // onended kommt nicht, wenn iOS den Ton anhält – daher zusätzlich nach Uhrzeit
-        const notfall = setTimeout(ok, buf.duration * 1000 + 1500);
-        quelle.onended = () => { clearTimeout(notfall); ok(); };
-        quelle.start();
-        if (erster) { erster = false; messung.bisTonMs = Math.round(performance.now() - t0); }
-      });
-      if (abgebrochen) return;
-    }
-    abbrechen = null;
+    const w = spiele(text);
+    abbrechen = w.stopp;
+    await w.fertig;
+    if (abbrechen === w.stopp) abbrechen = null;
   };
 
   // ---------- Zuhören mit einfacher Pausenerkennung ----------
-  // Pegel der Umgebung kurz messen, Sprache = deutlich lauter. Ende = 0,8 s Ruhe nach dem Sprechen.
-  S.hoere = async ({ maxSek = 8, warteSek = 7, ruheSek = 0.8 } = {}) => {
+  // Sprache = deutlich lauter als der mitlaufende Grundpegel. Ende = 0,8 s Ruhe nach dem Sprechen.
+  // Mit {vorlesen: text} wird gleichzeitig vorgelesen: Spricht das Kind dazwischen, verstummt
+  // die Stimme sofort und die Antwort zählt (dafür gilt während des Vorlesens eine höhere
+  // Schwelle, damit das Echo der eigenen Stimme nicht auslöst). Die Wartezeit läuft erst
+  // nach dem Vorlesen.
+  const DAZWISCHEN = !param.has("nichtunterbrechen");
+  S.hoere = async ({ maxSek = 8, warteSek = 7, ruheSek = 0.8, vorlesen = null } = {}) => {
     await bereit;
     S.stopp();
     await wach();
-    await pause(150); // Nachhall des Vorlesens abklingen lassen
     const rate = ctx.sampleRate;
     const teile = [];
-    // Grundpegel läuft langsam mit (fällt schnell, steigt langsam) – so stört es nicht,
-    // wenn das Kind sofort losredet
-    let n = 0, grund = 0.004, gesprochen = 0, ruhe = 0, laut = 0, start = -1;
-    zustand("hoert", 0);
+    let n = 0, grund = 0.004, gesprochen = 0, ruhe = 0, laut = 0, start = -1, unterbrochen = false;
+    let wiedergabe = vorlesen && saetze(vorlesen).length ? spiele(vorlesen) : null;
+    let spielt = !!wiedergabe, stilleAb = spielt ? Infinity : 0.15;
+    if (!spielt) { await pause(150); zustand("hoert", 0); }
     const ergebnis = await new Promise((ok) => {
       // falls keine Proben mehr kommen (Ton angehalten), nach Uhrzeit beenden
-      const notfall = setTimeout(() => ende(start >= 0 ? "fertig" : "still"), (warteSek + maxSek + 2) * 1000);
-      const ende = (grundText) => { clearTimeout(notfall); aufnahme = null; abbrechen = null; ok(grundText); };
+      let notfall = null;
+      const wecker = () => { clearTimeout(notfall); notfall = setTimeout(() => ende(start >= 0 ? "fertig" : "still"), (warteSek + maxSek + 2) * 1000); };
+      const ende = (grundText) => { clearTimeout(notfall); aufnahme = null; abbrechen = null; if (wiedergabe) wiedergabe.stopp(); ok(grundText); };
       abbrechen = () => ende("abbruch");
+      if (wiedergabe) wiedergabe.fertig.then(() => {
+        if (!spielt) return;
+        spielt = false; stilleAb = n / rate + 0.15; zustand("hoert", 0); wecker();
+      });
+      else wecker();
       aufnahme = (block) => {
         teile.push(block);
         n += block.length;
@@ -241,6 +299,19 @@
         for (let i = 0; i < block.length; i++) e += block[i] * block[i];
         const rms = Math.sqrt(e / block.length);
         const zeit = n / rate;
+        if (spielt) {
+          if (!DAZWISCHEN) return;
+          // während des Vorlesens: nur deutliches, längeres Sprechen zählt
+          const schwelle = Math.max(0.04, grund * 5);
+          if (rms > schwelle) laut++; else { laut = 0; grund = rms < grund ? grund * 0.7 + rms * 0.3 : grund * 0.99 + rms * 0.01; }
+          if (laut >= 4) {
+            spielt = false; unterbrochen = true; wiedergabe.stopp();
+            start = Math.max(0, n - block.length * 6); ruhe = 0; stilleAb = 0;
+            zustand("hoert", 1); wecker();
+          }
+          return;
+        }
+        if (zeit < stilleAb) return; // Nachhall abklingen lassen
         grund = rms < grund ? grund * 0.7 + rms * 0.3 : grund * 0.995 + rms * 0.005;
         const schwelle = Math.max(0.01, grund * 3);
         zustand("hoert", Math.min(1, rms / (schwelle * 4)));
@@ -248,10 +319,11 @@
         else { laut = 0; if (start >= 0) ruhe += block.length / rate; }
         if (start >= 0) gesprochen = (n - start) / rate;
         if (start >= 0 && ruhe >= ruheSek) ende("fertig");
-        else if (start < 0 && zeit > warteSek) ende("still");
+        else if (start < 0 && zeit - stilleAb > warteSek) ende("still");
         else if (gesprochen > maxSek) ende("lang");
       };
     });
+    if (unterbrochen) messung.unterbrochen = (messung.unterbrochen || 0) + 1;
     if (ergebnis === "abbruch") return { text: "", abgebrochen: true };
     if (ergebnis === "still" || start < 0) { zustand("bereit"); return { text: "", still: true }; }
     // zusammenfügen und auf 16 kHz bringen
@@ -265,8 +337,8 @@
     const antwort = await new Promise((ok) => { wartend.set(id, ok); worker.postMessage({ typ: "erkenne", id, audio }, [audio.buffer]); });
     messung.hoerenMs = Math.round(performance.now() - t0);
     const text = saeubern(antwort.text || "");
-    log("erkannt:", JSON.stringify(antwort.text), "->", JSON.stringify(text), messung);
-    return { text, ms: messung.hoerenMs };
+    log("erkannt:", JSON.stringify(antwort.text), "->", JSON.stringify(text), unterbrochen ? "(dazwischen)" : "", messung);
+    return { text, ms: messung.hoerenMs, unterbrochen };
   };
 
   function auf16k(x, rate) {
@@ -293,7 +365,7 @@
   if (DEBUG) {
     const box = document.createElement("pre");
     box.style.cssText = "position:fixed;left:6px;bottom:6px;z-index:99;margin:0;padding:6px 8px;font:11px/1.35 ui-monospace,monospace;background:#000c;color:#9f9;border-radius:8px;pointer-events:none;max-width:95vw;white-space:pre-wrap";
-    const NAMEN = { geraet: "Gerät", modell: "Whisper", ladenMs: "Laden ms", bisTonMs: "bis Ton ms", sprechenMs: "Stimme ms", sprechdauer: "gesprochen s", hoerenMs: "Erkennen ms", pruefenMs: "Prüfen ms", ctx: "Audio" };
+    const NAMEN = { unterbrochen: "Dazwischen", geraet: "Gerät", modell: "Whisper", ladenMs: "Laden ms", bisTonMs: "bis Ton ms", sprechenMs: "Stimme ms", sprechdauer: "gesprochen s", hoerenMs: "Erkennen ms", pruefenMs: "Prüfen ms", ctx: "Audio" };
     const zeige = () => {
       box.textContent = Object.keys(NAMEN).filter((k) => k in messung || k === "ctx")
         .map((k) => `${NAMEN[k]}: ${k === "ctx" ? (ctx ? ctx.state + " " + ctx.sampleRate + " Hz" : "–") : messung[k]}`).join("\n");

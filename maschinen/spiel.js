@@ -85,7 +85,7 @@
   function sprachLeiste() {
     const el = h(`<div class="stimme"><span class="punkt"></span><span class="was">Sprachmodus lädt …</span><span class="pegel"><i></i></span><button class="chip wieder" style="display:none">🎙️ Weiter zuhören</button><button class="chip leise" title="Sprachmodus für diese Runde aus">🔇</button></div>`);
     const was = el.querySelector(".was"), pegel = el.querySelector(".pegel i");
-    const TEXT = { laedt: "Lade Stimme und Ohren …", spricht: "🔊 Ich lese vor …", hoert: "🎙️ Ich höre zu – sag deine Antwort", denkt: "💭 Moment …", bereit: "" };
+    const TEXT = { laedt: "Lade Stimme und Ohren …", spricht: "🔊 Ich lese vor … du kannst jederzeit antworten", hoert: "🎙️ Ich höre zu – sag deine Antwort", denkt: "💭 Moment …", bereit: "" };
     Sprache.onZustand = (z, p) => {
       el.dataset.z = z;
       if (TEXT[z] !== undefined) was.textContent = TEXT[z];
@@ -105,18 +105,20 @@
 
   // Einmal zuhören, mit einem zweiten Versuch bei Stille. -> Text, "" oder null (abgebrochen/Bildschirm weg)
   // -> Text; "" nach längerer Stille (dann Pause); null wenn abgebrochen, "stopp" gesagt oder Bildschirm weg
-  async function frageUndHoere(meine, frageText, leiste) {
-    let still = 0, nochmal = 0;
+  // Liest `vorlesen` vor und hört dabei schon zu (Dazwischenreden geht).
+  async function frageUndHoere(meine, frageText, leiste, vorlesen = null) {
+    let still = 0, nochmal = 0, sage = vorlesen;
     while (meine === runde) {
-      const r = await Sprache.hoere();
+      const r = await Sprache.hoere({ vorlesen: sage });
+      sage = null;
       if (meine !== runde || r.abgebrochen) return null;
       leiste.zeigeGehoert(r.text);
       const t = norm(r.text || "");
       if (r.text && STOPP.test(t)) { await Sprache.sprich("Okay, Pause."); return null; }
-      if (r.text && NOCHMAL.test(t) && t.split(" ").length <= 4 && nochmal++ < 3) { await Sprache.sprich(frageText); continue; }
+      if (r.text && NOCHMAL.test(t) && t.split(" ").length <= 4 && nochmal++ < 3) { sage = frageText; continue; }
       if (r.text) return r.text;
       if (++still >= 3) { await Sprache.sprich("Ich mache eine Pause. Tippe auf weiter zuhören, wenn du so weit bist."); return ""; }
-      await Sprache.sprich(still === 1 ? "Ich habe nichts gehört. Sag es bitte nochmal." : frageText);
+      sage = still === 1 ? "Ich habe nichts gehört. Sag es bitte nochmal." : frageText;
     }
     return null;
   }
@@ -197,12 +199,33 @@
       <label class="schalter"><input type="checkbox" ${an ? "checked" : ""}><span></span></label>
       <div><b>🎙️ Sprachmodus</b> <span class="badge">neu</span>
         <div class="muted small">Die Fragen werden vorgelesen und du antwortest laut – ganz ohne Tippen. Beim ersten Mal lädt das Spiel Stimme und Spracherkennung (ca. 150 MB), danach geht es sofort.</div>
+        <div class="stimmwahl" style="${an ? "" : "display:none"}">
+          <label class="small">Stimme: <select>${Sprache.stimmen.map((x) => `<option value="${x.id}" ${x.id === Sprache.stimme() ? "selected" : ""}>${x.name} – ${x.info}</option>`).join("")}</select></label>
+          <button class="chip probe">▶ Probe</button>
+        </div>
         <div class="small status">${sprachFehler ? "⚠️ " + sprachFehler : an && Sprache.aktiv() ? "✓ bereit" : ""}</div></div>
     </div>`);
     const box = el.querySelector("input"), status = el.querySelector(".status");
+    const wahl = el.querySelector(".stimmwahl"), auswahl = el.querySelector("select");
+    const probe = () => Sprache.sprich("Hallo! So klinge ich. Welche Art von Maschine ist ein Mixer?");
+    const laden = (p) => { status.textContent = `Lade Stimme … ${Math.round(p * 100)} %`; };
+    // Probe: startet den Sprachmodus bei Bedarf (das Tippen erlaubt Mikrofon und Ton)
+    el.querySelector(".probe").onclick = () => {
+      (Sprache.aktiv() ? Promise.resolve() : Sprache.starten(laden))
+        .then(() => { status.textContent = "✓ bereit"; return probe(); })
+        .catch((e) => { status.textContent = "⚠️ " + e.message; });
+    };
+    auswahl.onchange = () => {
+      const st = Sprache.stimmen.find((x) => x.id === auswahl.value);
+      status.textContent = Sprache.aktiv() ? `Lade ${st.name} (${st.mb} MB) …` : "";
+      Sprache.setzeStimme(auswahl.value, laden)
+        .then(() => { if (Sprache.aktiv()) { status.textContent = "✓ bereit"; return probe(); } })
+        .catch((e) => { status.textContent = "⚠️ " + e.message; });
+    };
     box.onchange = () => {
       sprachFehler = "";
       setzeSprachWunsch(box.checked);
+      wahl.style.display = box.checked ? "" : "none";
       if (!box.checked) { status.textContent = ""; return; }
       status.textContent = "Lade …";
       Sprache.starten((p) => { status.textContent = `Lade Stimme und Ohren … ${Math.round(p * 100)} %`; })
@@ -213,8 +236,11 @@
   }
 
   // ---------- Quiz ----------
-  const frageText = (a, modus) => modus.id === "richtigfalsch" ? `${a.wort} Stimmt das?`
-    : `${a.wort}. ${a.hinweis} ${ODER(a.optionen.map((o) => o.sprich || o.text))}?`;
+  // voll: mit Hinweis und Antwortmöglichkeiten; sonst nur das Wort (die Möglichkeiten sind ja immer gleich)
+  const frageText = (a, modus, voll = true) => modus.id === "richtigfalsch" ? (voll ? `${a.wort} Stimmt das?` : a.wort)
+    : voll ? `${a.wort}. ${a.hinweis} ${ODER(a.optionen.map((o) => o.sprich || o.text))}?` : `${a.wort}?`;
+  // Möglichkeiten beim ersten Mal und dann ab und zu vorlesen
+  const vollVorlesen = (i) => i === 0 || Math.random() < 0.2;
   const optionName = (a, id) => { const o = a.optionen.find((x) => x.id === id); return o ? (o.sprich || o.text) : ""; };
   const rueckText = (a, modus, ok) => ok ? `Richtig! ${a.erklaerung}`
     : modus.id === "richtigfalsch" ? `Leider nicht. ${a.erklaerung}`
@@ -263,8 +289,11 @@
         weiter.style.display = "block";
         weiter.querySelector("button").focus();
         if (stimme) {
-          await Sprache.sprich(rueckText(a, modus, ok));
-          if (meine === runde) setTimeout(weiterGehen, 500);
+          // Rückmeldung vorlesen; redet das Kind dazwischen, geht es gleich weiter
+          const r = await Sprache.hoere({ vorlesen: rueckText(a, modus, ok), warteSek: 0.4 });
+          if (meine !== runde) return;
+          if (r.text && STOPP.test(norm(r.text))) return;
+          setTimeout(weiterGehen, r.unterbrochen ? 0 : 300);
         }
       };
 
@@ -280,16 +309,17 @@
         const leiste = sprachLeiste();
         leiste.querySelector(".leise").onclick = () => { stimme = false; runde++; Sprache.stopp(); leiste.remove(); };
         app.append(leiste, ant, fb, weiter);
-        const ft = frageText(a, modus);
+        const voll = vollVorlesen(i);
+        const ft = frageText(a, modus, voll);
         const schleife = async (vorlesen) => {
-          if (vorlesen) await Sprache.sprich(ft);
-          // während das Kind überlegt: Rückmeldungen und nächste Frage schon erzeugen
+          // Frage zuerst erzeugen, dann Rückmeldungen und nächste Frage im Hintergrund
+          Sprache.vorbereiten(ft);
           Sprache.vorbereiten(rueckText(a, modus, true));
           Sprache.vorbereiten(rueckText(a, modus, false));
-          if (aufgaben[i + 1]) Sprache.vorbereiten(frageText(aufgaben[i + 1], modus));
-          let unklar = 0;
+          if (aufgaben[i + 1]) Sprache.vorbereiten(frageText(aufgaben[i + 1], modus, false));
+          let unklar = 0, sage = vorlesen ? ft : null;
           while (!fertig && meine === runde) {
-            const text = await frageUndHoere(meine, ft, leiste);
+            const text = await frageUndHoere(meine, frageText(a, modus, true), leiste, sage);
             if (fertig || meine !== runde) return;
             if (text === null || text === "") return leiste.pausiere(() => schleife(true));
             let id = lokalErkennen(modus.id, a, text);
@@ -301,8 +331,8 @@
             const o = a.optionen.find((x) => x.id === id);
             if (o) return antworte(o, true, text);
             unklar++;
-            await Sprache.sprich(unklar === 1 ? `Das habe ich nicht verstanden. Sag ${ODER(a.optionen.map((x) => x.sprich || x.text))}.`
-              : `Nochmal: ${ODER(a.optionen.map((x) => x.sprich || x.text))}?`);
+            sage = unklar === 1 ? `Das habe ich nicht verstanden. Sag ${ODER(a.optionen.map((x) => x.sprich || x.text))}.`
+              : `Nochmal: ${ODER(a.optionen.map((x) => x.sprich || x.text))}?`;
           }
         };
         schleife(true);
@@ -418,23 +448,24 @@
       // Selbstbewertung per Sprache (ohne Server oder wenn nichts zu prüfen war)
       const selbst = async (einleitung) => {
         umdrehen();
-        await Sprache.sprich(`${einleitung}Die Antwort ist: ${k.a}. Hast du es gewusst? Sag ja oder nein.`);
+        let sage = `${einleitung}Die Antwort ist: ${k.a}. Hast du es gewusst? Sag ja oder nein.`;
         while (meine === runde && !bewertet) {
-          const r = await frageUndHoere(meine, "Hast du es gewusst? Sag ja oder nein.", leiste);
+          const r = await frageUndHoere(meine, "Hast du es gewusst? Sag ja oder nein.", leiste, sage);
           if (meine !== runde || bewertet) return;
           if (!r) return leiste.pausiere(() => selbst(""));
           const t = norm(r);
           if (NEIN.test(t) || WEISS_NICHT.test(t) || / nicht gewusst /.test(t)) return bewerte(false, true);
           if (JA.test(t) || / gewusst /.test(t)) return bewerte(true, true);
-          await Sprache.sprich("Sag einfach ja oder nein.");
+          sage = "Sag einfach ja oder nein.";
         }
       };
       const schleife = async () => {
-        await Sprache.sprich(k.f);
+        Sprache.vorbereiten(k.f);
         if (stapel[i + 1]) Sprache.vorbereiten(stapel[i + 1].f);
-        let unklar = 0;
+        let unklar = 0, sage = k.f;
         while (meine === runde && !umgedreht) {
-          const text = await frageUndHoere(meine, k.f, leiste);
+          const text = await frageUndHoere(meine, k.f, leiste, sage);
+          sage = null;
           if (meine !== runde || umgedreht) return;
           if (text === null || text === "") return leiste.pausiere(schleife);
           if (WEISS_NICHT.test(norm(text))) {
@@ -446,15 +477,15 @@
           const p = await pruefe({ frage: k.f, loesung: k.a, antwort: text });
           if (meine !== runde || umgedreht) return;
           if (!p) return selbst(""); // keine Prüfung möglich -> Kind bewertet selbst
-          if (p.urteil === "unklar" && unklar++ < 2) { await Sprache.sprich(p.rueckmeldung || "Sag es bitte nochmal."); continue; }
+          if (p.urteil === "unklar" && unklar++ < 2) { sage = p.rueckmeldung || "Sag es bitte nochmal."; continue; }
           const ok = p.urteil === "richtig";
           urteilBox.className = "feedback " + (ok ? "ok" : "nein");
           urteilBox.innerHTML = `<div class="small muted">Du hast gesagt: „${text.replace(/</g, "&lt;")}“</div><b>${{ richtig: "Richtig! 🎉", teilweise: "Teilweise.", falsch: "Leider nicht.", unklar: "Nicht verstanden." }[p.urteil] || ""}</b> ${p.rueckmeldung}`;
           umdrehen();
           knoepfe.style.visibility = "hidden";
-          await Sprache.sprich(p.rueckmeldung);
-          if (meine !== runde) return;
-          await new Promise((r) => setTimeout(r, 600));
+          const r = await Sprache.hoere({ vorlesen: p.rueckmeldung, warteSek: 0.4 });
+          if (meine !== runde || (r.text && STOPP.test(norm(r.text)))) return;
+          if (!r.unterbrochen) await new Promise((x) => setTimeout(x, 300));
           if (meine === runde) bewerte(ok ? true : p.urteil === "teilweise" ? null : false, true);
           return;
         }

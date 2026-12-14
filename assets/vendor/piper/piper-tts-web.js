@@ -385,7 +385,7 @@ predictChunk_fn = async function(text) {
       "/espeak-ng-data"
     ]);
   });
-  const speakerId = 0;
+  const speakerId = this.speakerId || 0; // angepasst: Sprecher wählbar (mehrsprecher-Modelle)
   const noiseScale = __privateGet(this, _modelConfig).inference.noise_scale;
   const lengthScale = __privateGet(this, _modelConfig).inference.length_scale;
   const noiseW = __privateGet(this, _modelConfig).inference.noise_w;

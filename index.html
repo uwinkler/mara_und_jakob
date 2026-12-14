@@ -13,6 +13,7 @@
   <h1>🎒 Lernspiele</h1>
   <p class="muted">Üben für die Schule – kurz, bunt und mit Sternen. Wer spielt?</p>
   <div id="spieler" class="chips"></div>
+  <div id="tutor"></div>
 
   <h2>Technik &amp; Computer</h2>
   <div class="grid">
@@ -47,6 +48,7 @@
   <p class="muted small" style="margin-top:3em">Mara und Jakob speichern ihren Fortschritt auf dem Server (alle Geräte zu Hause). Als Gast bleibt er nur in diesem Browser. · <a href="eltern/">Eltern</a></p>
 </main>
 <script src="assets/fortschritt.js"></script>
+<script src="assets/tutor.js"></script>
 <script>
   const SPIELE = ["maschinen", "englisch", "rechnen"];
   const zeigeStand = () => SPIELE.forEach((spiel) => {
@@ -56,7 +58,9 @@
       Fortschritt.spieler() ? `⭐ ${sterne} Sterne gesammelt` : "";
   });
   const holen = () => SPIELE.forEach((spiel) => Fortschritt.sync(spiel, zeigeStand));
-  Fortschritt.spielerWahl(document.getElementById("spieler"), () => { zeigeStand(); holen(); });
+  const tutor = () => Tutor.karte(document.getElementById("tutor"));
+  Fortschritt.spielerWahl(document.getElementById("spieler"), () => { zeigeStand(); holen(); tutor(); });
+  tutor();
   zeigeStand();
   holen();
 </script>

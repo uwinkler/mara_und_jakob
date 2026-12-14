@@ -40,6 +40,10 @@
     td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .fehlerliste { color: var(--muted); font-size: .78rem; }
     .leer-hinweis { color: var(--muted); font-size: .9rem; }
+    .emp { margin: .3em 0; padding-left: 1.1em; } .emp li { margin: .3em 0; }
+    .lernstand td { vertical-align: middle; }
+    .bh { display: inline-block; width: 70px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; vertical-align: middle; margin-right: 6px; }
+    .bh i { display: block; height: 100%; }
   </style>
 </head>
 <body>
@@ -141,7 +145,22 @@
     return ["art", "rf", "el", "vok"].includes(art) ? name : key;
   }
 
-  function kindKarte(kind, sitzungen, staende) {
+  // Tutor: Empfehlungen + Lernziele (vom Server berechnet, siehe server/pb_hooks/tutor.pb.js)
+  function tutorBlock(t) {
+    if (!t) return "";
+    const ICON = { wiederholen: "🔁", ueben: "💪", auffrischen: "🧠", neu: "✨" };
+    const emp = t.empfehlungen.map((e) => `<li>${ICON[e.art] || "⭐"} <b>${esc(e.titel)}</b> – <span class="muted">${esc(e.grund)}</span></li>`).join("");
+    const zeilen = t.ziele.filter((z) => z.runden).map((z) => {
+      const b = Math.round((z.beherrschung || 0) * 100);
+      const farbe = b >= 80 ? "var(--ok)" : b >= 60 ? "#f08c00" : "var(--bad)";
+      return `<tr><td>${esc(z.titel)}</td><td><div class="bh"><i style="width:${b}%;background:${farbe}"></i></div><small>${b} %</small></td>
+        <td class="num">${z.runden}</td><td>${seit(z.zuletzt)}</td><td class="num">${z.faellig.length || "–"}</td></tr>`;
+    }).join("");
+    return `<h3>🧑‍🏫 Tutor empfiehlt</h3>${emp ? `<ul class="emp">${emp}</ul>` : '<div class="leer-hinweis">Noch keine Empfehlung.</div>'}
+      ${zeilen ? `<h3>Lernstand</h3><table class="lernstand"><thead><tr><th>Lernziel</th><th>Beherrschung</th><th>Runden</th><th>zuletzt</th><th>fällig</th></tr></thead><tbody>${zeilen}</tbody></table>` : ""}`;
+  }
+
+  function kindKarte(kind, sitzungen, staende, tutor) {
     const heute = tag(new Date());
     const woche = heute - 6 * 86400000;
     const s14 = sitzungen.filter((s) => tag(new Date(s.created)) > heute - 14 * 86400000);
@@ -198,6 +217,7 @@
         <div class="kpi"><b>${wocheS.length} · ${dauer(summe(wocheS, "dauer_s"))}</b><span>7 Tage: Runden · Zeit</span></div>
         <div class="kpi"><b>${quote(wocheS)}</b><span>7 Tage: richtig</span></div>
       </div>
+      ${tutorBlock(tutor)}
       <h3>Übungszeit, 14 Tage</h3>
       <div class="balken">${balken}</div><div class="tage">${tagNamen}</div>
       ${Object.keys(SPIELE).map(spielBlock).join("")}
@@ -220,8 +240,9 @@
         alle("sitzungen", `sort=-created&filter=${encodeURIComponent(`created >= "${seit30}"`)}`),
         alle("spielstaende", ""),
       ]);
-      app.innerHTML = `<div class="kinder">${kinder.map((k) => kindKarte(k,
-        sitzungen.filter((s) => s.kind === k.id), staende.filter((s) => s.kind === k.id))).join("")}</div>`;
+      const tutoren = await Promise.all(kinder.map((k) => api(`/lernen/tutor?kind=${k.id}`).catch(() => null)));
+      app.innerHTML = `<div class="kinder">${kinder.map((k, i) => kindKarte(k,
+        sitzungen.filter((s) => s.kind === k.id), staende.filter((s) => s.kind === k.id), tutoren[i])).join("")}</div>`;
       document.getElementById("stand").textContent = "Stand " + new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
     } catch (e) {
       if (e.message !== "abgemeldet") app.innerHTML = `<p class="card">Server nicht erreichbar (${esc(e.message)}).</p>`;

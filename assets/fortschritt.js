@@ -174,6 +174,18 @@
       } catch (e) { return null; }
     },
 
+    // Tutor: Lernstand und Empfehlungen vom Server (für Eltern: kind = id, Token übergeben)
+    async tutor({ kind, token } = {}) {
+      const name = this.spieler();
+      if (!token && !this.angemeldet(name)) return null;
+      try {
+        const res = await fetch(API + "/lernen/tutor" + (kind ? "?kind=" + encodeURIComponent(kind) : ""), {
+          headers: { Authorization: token || konto(name).token },
+        });
+        return res.ok ? await res.json() : null;
+      } catch (e) { return null; }
+    },
+
     async sync(spiel, neuZeichnen) {
       const name = this.spieler();
       if (!this.angemeldet(name)) { setzeStatus("lokal"); return; }

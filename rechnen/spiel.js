@@ -55,6 +55,9 @@
       liste.append(b);
     });
     app.append(liste);
+    const tp = Tutor.param();
+    const empf = tp.modus ? STUFEN.findIndex((x) => x.id === tp.modus) : -1;
+    if (empf >= 0) liste.children[empf].classList.add("empfohlen");
     if (!Fortschritt.angemeldet()) app.append(h(`<p class="small muted" style="margin-top:14px">Als Gast prüfst du dein Ergebnis selbst. Mit Geheimwort angemeldet liest das Spiel deine Handschrift.</p>`));
   }
 
@@ -62,20 +65,21 @@
   function runde(stufe) {
     const aufgaben = Array.from({ length: RUNDE }, () => stufe.neu());
     let i = 0, punkte = 0, gemeldet = false;
-    const t0 = new Date(), fehler = [];
+    const t0 = new Date(), fehler = [], antworten = [];
     const melde = (abgebrochen) => {
       if (gemeldet || i === 0) return;
       gemeldet = true;
-      Fortschritt.sitzung(SPIEL, { modus: stufe.id, start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000), fragen: i, richtig: punkte, abgebrochen, fehler });
+      Fortschritt.sitzung(SPIEL, { modus: stufe.id, start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000), fragen: i, richtig: punkte, abgebrochen, fehler, antworten });
     };
     const naechste = () => {
       if (i >= RUNDE) return ende();
       oeffneBlatt(aufgaben[i], i + 1, {
         stufe,
         abbrechen: () => { melde(true); start(); },
-        fertig: (ok) => {
+        fertig: (ok, q = "ki") => {
           const key = `div:${aufgaben[i].a}:${aufgaben[i].d}`;
           if (ok) punkte++; else fehler.push(key);
+          antworten.push({ k: key, ok, q });
           const s = stand(); const it = s.items[key] || { r: 0, f: 0 }; ok ? it.r++ : it.f++; s.items[key] = it; Fortschritt.speichern(SPIEL, s);
           i++; naechste();
         },
@@ -241,7 +245,7 @@
       knoepfe.forEach(([text, fn, primaer]) => { const b = h(`<button class="${primaer ? "primary" : ""}">${text}</button>`); b.onclick = fn; leiste.append(b); });
       ergebnis.append(leiste);
     };
-    const weiter = (ok) => { window.removeEventListener("resize", beiGroesse); fertig(ok); };
+    const weiter = (ok, q = "ki") => { window.removeEventListener("resize", beiGroesse); fertig(ok, q); };
 
     knopf("fertig").onclick = async () => {
       if (!striche.some((s) => !s.radierer)) return zeige("nein", `<div class="gross">Schreib zuerst dein Ergebnis hinter das =</div>`, [["OK", () => ergebnis.classList.remove("zeigen"), true]]);
@@ -254,7 +258,7 @@
         // keine Prüfung möglich: selbst vergleichen
         return zeige("", `<div class="gross">Richtig ist: ${esc(aufgabe.a)} : ${aufgabe.d} = ${esc(aufgabe.l)}</div>
           <div class="muted">${r && r.fehler ? "Die Handschrift-Prüfung ist noch nicht eingerichtet." : Fortschritt.angemeldet() ? "Keine Verbindung zum Server." : "Als Gast prüfst du selbst."} Hattest du das?</div>`,
-          [["👍 Ja, richtig", () => weiter(true), true], ["👎 Nein", () => weiter(false)]]);
+          [["👍 Ja, richtig", () => weiter(true, "selbst"), true], ["👎 Nein", () => weiter(false, "selbst")]]);
       }
       const ms = Math.round(performance.now() - t0);
       if (!r.gelesen || r.gelesen.includes("?")) {
@@ -268,7 +272,7 @@
       } else {
         zeige("nein", `<div class="gross">Leider nicht: ${esc(r.gelesen)}</div><div>${esc(r.rueckmeldung)}</div>${r.hinweis ? `<div style="margin-top:6px">✏️ ${esc(r.hinweis)}</div>` : ""}`,
           [["Verbessern", () => ergebnis.classList.remove("zeigen"), true], ["Lösung zeigen", () => zeige("nein", `<div class="gross">Richtig ist: ${esc(aufgabe.l)}</div>`, [["Nächste Aufgabe →", () => weiter(false), true]])],
-           ["Falsch gelesen – war richtig", () => weiter(true)]]);
+           ["Falsch gelesen – war richtig", () => weiter(true, "selbst")]]);
       }
     };
   }

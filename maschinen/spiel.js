@@ -113,6 +113,20 @@
       modi.append(b);
     });
     app.append(modi);
+    // Direktlink vom Tutor: Modus markieren, ggf. Wiederholen anbieten
+    const tp = Tutor.param();
+    const empf = tp.modus && MODI.findIndex((m) => m.id === tp.modus);
+    if (empf >= 0) {
+      const karteEl = modi.children[empf];
+      karteEl.classList.add("empfohlen");
+      if (tp.wiederholen) Tutor.faellig("maschinen:" + tp.modus).then((set) => {
+        if (!set.size || !app.contains(modi)) return;
+        const m = MODI[empf];
+        const banner = h(`<div class="card wiederholbanner"><span style="font-size:1.6rem">🔁</span><div style="flex:1"><b>Wiederholen: ${m.titel}</b><div class="muted small">${set.size} Aufgaben sind wieder dran – die kommen zuerst.</div></div><button class="primary">Los geht's</button></div>`);
+        banner.querySelector("button").onclick = () => (m.id === "karten" ? karten(set) : quiz(m, set));
+        modi.before(banner);
+      });
+    }
     app.append(SprachSpiel.schalter({ probe: "Hallo! So klinge ich. Welche Art von Maschine ist ein Mixer?" }));
     app.append(h(`<div class="card tipp small">
       <b>Der Detektiv-Trick</b>
@@ -135,17 +149,21 @@
     : modus.id === "richtigfalsch" ? `Leider nicht. ${a.erklaerung}`
     : `Leider nicht. Richtig ist: ${optionName(a, a.richtig)}. ${a.erklaerung}`;
 
-  function quiz(modus) {
-    const aufgaben = waehle(modus.pool(), RUNDE);
+  // nur: Set fälliger Aufgaben (Wiederholen vom Tutor) – die kommen zuerst dran
+  function quiz(modus, nur) {
+    const pool = modus.pool();
+    const vorne = nur ? pool.filter((a) => nur.has(a.key)) : [];
+    const aufgaben = mische(vorne).slice(0, RUNDE);
+    if (aufgaben.length < RUNDE) aufgaben.push(...waehle(pool.filter((a) => !aufgaben.includes(a)), RUNDE - aufgaben.length));
     let i = 0, punkte = 0, beantwortet = 0, gemeldet = false, gesprochen = 0;
     let stimme = sprachAn();
-    const t0 = new Date(), fehler = [];
+    const t0 = new Date(), fehler = [], antworten = [];
     const melde = (abgebrochen) => {
       if (gemeldet || beantwortet === 0) return;
       gemeldet = true;
       Fortschritt.sitzung(SPIEL, {
         modus: modus.id, start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
-        fragen: beantwortet, richtig: punkte, abgebrochen, fehler, sprache: gesprochen > 0,
+        fragen: beantwortet, richtig: punkte, abgebrochen, fehler, sprache: gesprochen > 0, antworten,
       });
     };
 
@@ -167,6 +185,7 @@
         fertig = true;
         const ok = o.id === a.richtig;
         if (ok) punkte++; else fehler.push(a.key);
+        antworten.push({ k: a.key, ok, q: perSprache ? "sprache" : "tippen" });
         beantwortet++;
         if (perSprache) gesprochen++;
         merke(a.key, ok);
@@ -275,22 +294,23 @@
     return `<span class="small muted">${inFach5} von ${KARTEN.length} Karten in Fach 5</span>`;
   }
 
-  function karten() {
+  function karten(nur) {
     const s = stand();
     const fach = (k) => s.faecher[k.id] || 1;
     let stimme = sprachAn();
     // Rechtschreib-Karte geht nicht mündlich
     const pool = stimme ? KARTEN.filter((k) => k.id !== "schreib") : KARTEN;
     // die zehn Karten aus den niedrigsten Fächern
-    const stapel = mische(pool).sort((a, b) => fach(a) - fach(b)).slice(0, RUNDE);
+    const dran = (k) => (nur && nur.has("karte:" + k.f) ? 0 : 1); // fällige Karten zuerst
+    const stapel = mische(pool).sort((a, b) => dran(a) - dran(b) || fach(a) - fach(b)).slice(0, RUNDE);
     let i = 0, gewusstZahl = 0, gemeldet = false, gesprochen = 0;
-    const t0 = new Date(), fehler = [];
+    const t0 = new Date(), fehler = [], antworten = [];
     const melde = (abgebrochen) => {
       if (gemeldet || i === 0) return;
       gemeldet = true;
       Fortschritt.sitzung(SPIEL, {
         modus: "karten", start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
-        fragen: i, richtig: gewusstZahl, abgebrochen, fehler, sprache: gesprochen > 0,
+        fragen: i, richtig: gewusstZahl, abgebrochen, fehler, sprache: gesprochen > 0, antworten,
       });
     };
     const zeige = () => {
@@ -310,7 +330,8 @@
       };
       karte.onclick = () => { if (!umgedreht) { if (stimme) Sprache.stopp(); umdrehen(); } };
       // gewusst: true = ein Fach weiter, false = zurück in Fach 1, null = bleibt (teilweise)
-      const bewerte = (gewusst, perSprache) => {
+      // q: wie bewertet – "selbst" (Kind sagt gewusst/nicht), "ki" (Haiku), "sprache" (z. B. „weiß ich nicht“)
+      const bewerte = (gewusst, perSprache, q = "selbst") => {
         if (bewertet) return;
         bewertet = true;
         runde++;
@@ -320,6 +341,7 @@
         s.faecher[k.id] = st.faecher[k.id];
         Fortschritt.speichern(SPIEL, st);
         if (gewusst) gewusstZahl++; else fehler.push("karte:" + k.f);
+        antworten.push({ k: "karte:" + k.f, ok: gewusst === true, q });
         if (perSprache) gesprochen++;
         i++;
         if (i < stapel.length) zeige(); else { melde(false); kartenEnde(stimme); }
@@ -360,7 +382,7 @@
           if (WEISS_NICHT.test(norm(text))) {
             umdrehen();
             await Sprache.sprich("Kein Problem. Die Antwort ist: " + k.a);
-            if (meine === runde) bewerte(false, true);
+            if (meine === runde) bewerte(false, true, "sprache");
             return;
           }
           const p = await pruefe({ frage: k.f, loesung: k.a, antwort: text });
@@ -375,7 +397,7 @@
           const r = await Sprache.hoere({ vorlesen: p.rueckmeldung, warteSek: 0.4 });
           if (meine !== runde || (r.text && STOPP.test(norm(r.text)))) return;
           if (!r.unterbrochen) await new Promise((x) => setTimeout(x, 300));
-          if (meine === runde) bewerte(ok ? true : p.urteil === "teilweise" ? null : false, true);
+          if (meine === runde) bewerte(ok ? true : p.urteil === "teilweise" ? null : false, true, "ki");
           return;
         }
       };
@@ -398,7 +420,7 @@
     e.append(faecherAnzeige());
     e.append(h(`<div class="chips" style="justify-content:center;margin-top:14px"><button class="primary" id="nochmal">Nächste Runde</button><button id="menue">Zur Übersicht</button></div>`));
     app.append(e);
-    e.querySelector("#nochmal").onclick = karten;
+    e.querySelector("#nochmal").onclick = () => karten();
     e.querySelector("#menue").onclick = start;
   }
 

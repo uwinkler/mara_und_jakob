@@ -125,3 +125,14 @@ button.primary { background: var(--accent); color: #fff; border-color: transpare
 .tipp { margin-top: 18px; }
 .tipp ul { margin: .4em 0 0; padding-left: 1.2em; }
 .kbd { font-size: .8rem; color: var(--muted); margin-top: 10px; text-align: center; }
+
+/* Tutor */
+.tutor { margin: 14px 0; border-left: 6px solid #f08c00; }
+.tutor-liste { display: grid; gap: 8px; margin-top: 10px; }
+.tutor-eintrag { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #f08c00 9%, transparent); color: inherit; text-decoration: none; }
+.tutor-eintrag:hover { background: color-mix(in srgb, #f08c00 16%, transparent); }
+.tutor-eintrag .ic { font-size: 1.6rem; }
+.tutor-eintrag b { display: block; }
+.empfohlen { outline: 3px solid #f08c00; outline-offset: 2px; position: relative; }
+.empfohlen::after { content: "⭐ empfohlen"; position: absolute; top: -10px; right: 10px; background: #f08c00; color: #fff; font-size: .75rem; padding: 2px 8px; border-radius: 99px; }
+.wiederholbanner { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 14px; border-left: 6px solid #1971c2; }

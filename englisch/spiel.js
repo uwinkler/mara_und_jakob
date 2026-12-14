@@ -111,24 +111,39 @@
       modi.append(b);
     });
     app.append(modi);
+    const tp = Tutor.param();
+    const empf = tp.modus ? MODI.findIndex((m) => m.id === tp.modus) : -1;
+    if (empf >= 0) {
+      modi.children[empf].classList.add("empfohlen");
+      if (tp.wiederholen) Tutor.faellig("englisch:" + tp.modus).then((set) => {
+        if (!set.size || !app.contains(modi)) return;
+        const m = MODI[empf];
+        const banner = h(`<div class="card wiederholbanner"><span style="font-size:1.6rem">🔁</span><div style="flex:1"><b>Wiederholen: ${m.titel}</b><div class="muted small">${set.size} Wörter sind wieder dran – die kommen zuerst.</div></div><button class="primary">Los geht's</button></div>`);
+        banner.querySelector("button").onclick = () => quiz(m, set);
+        modi.before(banner);
+      });
+    }
     app.append(SprachSpiel.schalter({ englisch: true, probe: "Hallo! Ich frage dich Vokabeln ab.", probeEn: "«Hello! Let's practise some English words.»" }));
     const schwer = Object.entries(s.items).filter(([, v]) => v.f > v.r).map(([k]) => k.split(":").slice(1).join(":")).slice(0, 12);
     if (schwer.length) app.append(h(`<div class="card tipp small"><b>Diese Wörter üben wir noch</b><p class="muted" style="margin:.4em 0 0">${schwer.map(esc).join(" · ")}</p></div>`));
   }
 
   // ---------- Quiz ----------
-  function quiz(modus) {
-    const aufgaben = waehle(modus.pool(), RUNDE);
+  function quiz(modus, nur) {
+    const pool = modus.pool();
+    const vorne = nur ? pool.filter((a) => nur.has(a.key)) : [];
+    const aufgaben = mische(vorne).slice(0, RUNDE);
+    if (aufgaben.length < RUNDE) aufgaben.push(...waehle(pool.filter((a) => !aufgaben.includes(a)), RUNDE - aufgaben.length));
     let i = 0, punkte = 0, beantwortet = 0, gemeldet = false, gesprochen = 0;
     let stimme = sprachAn();
     if (stimme) Sprache.ladeSprache("en").catch(() => {}); // englische Stimme schon mal laden
-    const t0 = new Date(), fehler = [];
+    const t0 = new Date(), fehler = [], antworten = [];
     const melde = (abgebrochen) => {
       if (gemeldet || beantwortet === 0) return;
       gemeldet = true;
       Fortschritt.sitzung(SPIEL, {
         modus: modus.id, start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
-        fragen: beantwortet, richtig: punkte, abgebrochen, fehler, sprache: gesprochen > 0,
+        fragen: beantwortet, richtig: punkte, abgebrochen, fehler, sprache: gesprochen > 0, antworten,
       });
     };
 
@@ -153,6 +168,7 @@
         fertig = true;
         const ok = id === a.richtig;
         if (ok) punkte++; else fehler.push(a.key);
+        antworten.push({ k: a.key, ok, q: perSprache ? "sprache" : "tippen" });
         beantwortet++;
         if (perSprache) gesprochen++;
         merke(a.key, ok);

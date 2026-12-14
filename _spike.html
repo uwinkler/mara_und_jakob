@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><pre id="out"></pre>
+<script type="module">
+const out = (t) => (document.getElementById("out").textContent += t + "\n");
+const ids = ["en_GB-jenny_dioco-medium","en_GB-cori-medium","en_GB-alba-medium","en_GB-alan-medium","en_GB-northern_english_male-medium","en_US-amy-medium","en_US-lessac-medium","en_US-hfc_female-medium"];
+const satz = "Excuse me, can you tell me the way to the station? We had a wonderful holiday in Brighton, but the weather was terrible.";
+for (const id of ids) {
+  const r = await new Promise((ok) => {
+    const w = new Worker("/assets/sprache/sprechen-worker.js", { type: "module" });
+    w.onmessage = (e) => {
+      if (e.data.typ === "bereit") w.postMessage({ typ: "sprich", id: 1, text: satz });
+      if (e.data.typ === "ton") { ok(`OK ${Math.round(e.data.ms)} ms`); w.terminate(); }
+      if (e.data.typ === "fehler") { ok("FEHLER " + e.data.text.slice(0, 60)); w.terminate(); }
+    };
+    w.postMessage({ typ: "laden", stimme: id });
+    setTimeout(() => { ok("timeout"); w.terminate(); }, 90000);
+  });
+  out(id + ": " + r);
+}
+out("FERTIG");
+</script>

@@ -47,12 +47,20 @@ routerAdd("POST", "/api/lernen/bild-pruefen", (e) => {
   const zahl = (t) => { const s = String(t).replace(/\s/g, "").replace(".", ","); return /^\d+(,\d+)?$/.test(s) ? parseFloat(s.replace(",", ".")) : NaN; };
   const gelesen = kurz(out.gelesen, 30).replace(/\s/g, "");
   const richtig = !isNaN(zahl(gelesen)) && Math.abs(zahl(gelesen) - zahl(loesung)) < 1e-9;
+  // Sicherung: Hinweis und Rückmeldung dürfen bei falschem Ergebnis die Lösung nicht verraten
+  let hinweis = kurz(out.hinweis, 300), rueck = kurz(out.rueckmeldung, 300);
+  if (!richtig) {
+    const loes = String(loesung).replace(".", ","), loesPunkt = loes.replace(",", ".");
+    const verraet = (t) => t.includes(loes) || t.includes(loesPunkt);
+    if (verraet(hinweis)) hinweis = "Rechne den letzten Schritt noch einmal genau nach.";
+    if (verraet(rueck)) rueck = "Das stimmt noch nicht ganz. Schau dir deinen Rechenweg noch einmal an.";
+  }
   return e.json(200, {
     gelesen: gelesen,
     richtig: richtig,
     rechenweg_ok: out.rechenweg_ok === true || out.rechenweg_ok === false ? out.rechenweg_ok : null,
-    hinweis: kurz(out.hinweis, 300),
-    rueckmeldung: kurz(out.rueckmeldung, 300),
+    hinweis: hinweis,
+    rueckmeldung: rueck,
     modell: kurz(out._modell, 60),
   });
 }, $apis.requireAuth("kinder"), $apis.bodyLimit(3500000));

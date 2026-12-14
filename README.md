@@ -60,5 +60,5 @@ Fragen werden vorgelesen, die Kinder antworten laut. Erkennung und Stimme laufen
 **Testseite:** https://lernen-test.juliejulie.duckdns.org (Caddy auf julie, Ordner `/root/home-assistant/caddy/config/lernen-test`). Aktualisieren:
 
 ```sh
-rsync -az --delete --exclude .git --exclude server ./ julie:/tmp/lernen-test/ && ssh julie 'sudo rsync -a --delete /tmp/lernen-test/ /root/home-assistant/caddy/config/lernen-test/ && rm -rf /tmp/lernen-test'
+rsync -az --delete --exclude .git --exclude server --exclude _clips --exclude _spike.html --exclude .gitignore ./ julie:/tmp/lernen-test/ && ssh julie 'sudo rsync -a --delete /tmp/lernen-test/ /root/home-assistant/caddy/config/lernen-test/ && rm -rf /tmp/lernen-test'
 ```

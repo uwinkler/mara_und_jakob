@@ -47,6 +47,8 @@
     // AudioContext und Mikrofon müssen im Tipp-Handler entstehen, sonst blockiert iOS
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     ctx.resume();
+    // iOS: "interrupted"/"suspended" nach Anruf, Siri, Sperre – sobald sichtbar, wieder anwerfen
+    ctx.onstatechange = () => { if (ctx.state !== "running" && document.visibilityState === "visible") setTimeout(() => ctx.resume().catch(() => {}), 300); };
     try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch (e) {}
     const mikroPromise = navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -92,17 +94,38 @@
     registerProcessor("sammler", Sammler);`;
 
   let aufnahme = null; // Callback, solange zugehört wird
+  let mikroQuelle = null;
   async function mikrofonAnschliessen() {
     const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
     await ctx.audioWorklet.addModule(url);
-    const quelle = ctx.createMediaStreamSource(mikro);
     knoten = new AudioWorkletNode(ctx, "sammler");
     knoten.port.onmessage = (ev) => { if (aufnahme) aufnahme(ev.data); };
-    quelle.connect(knoten);
+    mikroQuelle = ctx.createMediaStreamSource(mikro);
+    mikroQuelle.connect(knoten);
     // nicht hörbar ausgeben, aber den Graphen am Laufen halten
     const stumm = ctx.createGain(); stumm.gain.value = 0;
     knoten.connect(stumm).connect(ctx.destination);
   }
+
+  // iOS hält den Ton an (Sperrbildschirm, App-Wechsel, Anruf) und beendet manchmal das
+  // Mikrofon. Vor jedem Sprechen/Zuhören wieder aufwecken.
+  async function wach() {
+    if (!ctx) return;
+    if (ctx.state !== "running") { try { await Promise.race([ctx.resume(), pause(1500)]); } catch (e) {} }
+    const spur = mikro && mikro.getAudioTracks()[0];
+    if (!spur || spur.readyState === "ended") {
+      try {
+        mikro = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        if (mikroQuelle) mikroQuelle.disconnect();
+        mikroQuelle = ctx.createMediaStreamSource(mikro);
+        mikroQuelle.connect(knoten);
+        log("Mikrofon neu verbunden");
+      } catch (e) { log("Mikrofon nicht wieder verfügbar", e); }
+    }
+  }
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && bereit) wach(); });
+  S._debugAnhalten = () => ctx && ctx.suspend(); // nur für Tests
 
   // ---------- Whisper (Worker) ----------
   function hoerenLaden(fortschritt) {
@@ -169,6 +192,7 @@
     if (!teile.length) return;
     await bereit;
     S.stopp();
+    await wach();
     let abgebrochen = false, quelle = null;
     abbrechen = () => { abgebrochen = true; if (quelle) try { quelle.stop(); } catch (e) {} };
     zustand("spricht");
@@ -181,7 +205,9 @@
         quelle = ctx.createBufferSource();
         quelle.buffer = buf;
         quelle.connect(ctx.destination);
-        quelle.onended = ok;
+        // onended kommt nicht, wenn iOS den Ton anhält – daher zusätzlich nach Uhrzeit
+        const notfall = setTimeout(ok, buf.duration * 1000 + 1500);
+        quelle.onended = () => { clearTimeout(notfall); ok(); };
         quelle.start();
         if (erster) { erster = false; messung.bisTonMs = Math.round(performance.now() - t0); }
       });
@@ -195,7 +221,8 @@
   S.hoere = async ({ maxSek = 8, warteSek = 7, ruheSek = 0.8 } = {}) => {
     await bereit;
     S.stopp();
-    await new Promise((r) => setTimeout(r, 150)); // Nachhall des Vorlesens abklingen lassen
+    await wach();
+    await pause(150); // Nachhall des Vorlesens abklingen lassen
     const rate = ctx.sampleRate;
     const teile = [];
     // Grundpegel läuft langsam mit (fällt schnell, steigt langsam) – so stört es nicht,
@@ -203,7 +230,9 @@
     let n = 0, grund = 0.004, gesprochen = 0, ruhe = 0, laut = 0, start = -1;
     zustand("hoert", 0);
     const ergebnis = await new Promise((ok) => {
-      const ende = (grundText) => { aufnahme = null; abbrechen = null; ok(grundText); };
+      // falls keine Proben mehr kommen (Ton angehalten), nach Uhrzeit beenden
+      const notfall = setTimeout(() => ende(start >= 0 ? "fertig" : "still"), (warteSek + maxSek + 2) * 1000);
+      const ende = (grundText) => { clearTimeout(notfall); aufnahme = null; abbrechen = null; ok(grundText); };
       abbrechen = () => ende("abbruch");
       aufnahme = (block) => {
         teile.push(block);
@@ -259,6 +288,19 @@
   }
 
   S.stopp = () => { if (abbrechen) abbrechen(); abbrechen = null; };
+
+  // ?debug=1: Messwerte als Kasten auf der Seite (das iPad hat keine sichtbare Konsole)
+  if (DEBUG) {
+    const box = document.createElement("pre");
+    box.style.cssText = "position:fixed;left:6px;bottom:6px;z-index:99;margin:0;padding:6px 8px;font:11px/1.35 ui-monospace,monospace;background:#000c;color:#9f9;border-radius:8px;pointer-events:none;max-width:95vw;white-space:pre-wrap";
+    const NAMEN = { geraet: "Gerät", modell: "Whisper", ladenMs: "Laden ms", bisTonMs: "bis Ton ms", sprechenMs: "Stimme ms", sprechdauer: "gesprochen s", hoerenMs: "Erkennen ms", pruefenMs: "Prüfen ms", ctx: "Audio" };
+    const zeige = () => {
+      box.textContent = Object.keys(NAMEN).filter((k) => k in messung || k === "ctx")
+        .map((k) => `${NAMEN[k]}: ${k === "ctx" ? (ctx ? ctx.state + " " + ctx.sampleRate + " Hz" : "–") : messung[k]}`).join("\n");
+    };
+    addEventListener("DOMContentLoaded", () => document.body.append(box));
+    setInterval(zeige, 500);
+  }
 
   window.Sprache = S;
 })();

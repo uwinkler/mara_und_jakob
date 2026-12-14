@@ -63,7 +63,7 @@
   // Muster je Antwortmöglichkeit (auf normalisiertem Text)
   const MUSTER = {
     // immer am Wortanfang: sonst steckt "arbeit" in "informationsverarbeitend"
-    sortieren: { kraft: / kraft| antriebsmaschine/, transport: / transport| befoerder| foerdermaschine/, arbeit: / arbeit/, info: / information| info | daten/ },
+    sortieren: { kraft: / kraft| antriebsmaschine/, transport: / transport| befoerder| foerdermaschine/, arbeit: / arbeit(?!end)/, info: / information| info | daten/ },
     elemente: { antrieb: / antrieb/, traeger: / traeger| trage/, uebertragung: / uebertrag/, steuer: / steuer/, arbeit: / arbeit/ },
   };
   const NEIN = / (stimmt nicht|stimmt gar nicht|nicht richtig|nicht korrekt|falsch|nein|noe|quatsch) /;
@@ -83,7 +83,7 @@
 
   // Anzeige: was gerade passiert (zuhören, nachdenken, sprechen) und was erkannt wurde
   function sprachLeiste() {
-    const el = h(`<div class="stimme"><span class="punkt"></span><span class="was">Sprachmodus lädt …</span><span class="pegel"><i></i></span><button class="chip leise" title="Sprachmodus für diese Runde aus">🔇</button></div>`);
+    const el = h(`<div class="stimme"><span class="punkt"></span><span class="was">Sprachmodus lädt …</span><span class="pegel"><i></i></span><button class="chip wieder" style="display:none">🎙️ Weiter zuhören</button><button class="chip leise" title="Sprachmodus für diese Runde aus">🔇</button></div>`);
     const was = el.querySelector(".was"), pegel = el.querySelector(".pegel i");
     const TEXT = { laedt: "Lade Stimme und Ohren …", spricht: "🔊 Ich lese vor …", hoert: "🎙️ Ich höre zu – sag deine Antwort", denkt: "💭 Moment …", bereit: "" };
     Sprache.onZustand = (z, p) => {
@@ -92,24 +92,41 @@
       pegel.style.width = z === "hoert" ? Math.round((p || 0) * 100) + "%" : "0";
     };
     el.zeigeGehoert = (t) => { was.textContent = t ? `Du: „${t}“` : "Nichts gehört"; };
+    // Pause: Knopf zeigen, der die Sprachschleife neu startet
+    el.pausiere = (weiter) => {
+      el.dataset.z = "pause";
+      was.textContent = "Pause – tippe, um weiterzumachen";
+      const b = el.querySelector(".wieder");
+      b.style.display = "";
+      b.onclick = () => { b.style.display = "none"; weiter(); };
+    };
     return el;
   }
 
   // Einmal zuhören, mit einem zweiten Versuch bei Stille. -> Text, "" oder null (abgebrochen/Bildschirm weg)
+  // -> Text; "" nach längerer Stille (dann Pause); null wenn abgebrochen, "stopp" gesagt oder Bildschirm weg
   async function frageUndHoere(meine, frageText, leiste) {
-    for (let versuch = 0; versuch < 3; versuch++) {
-      if (meine !== runde) return null;
+    let still = 0, nochmal = 0;
+    while (meine === runde) {
       const r = await Sprache.hoere();
       if (meine !== runde || r.abgebrochen) return null;
       leiste.zeigeGehoert(r.text);
       const t = norm(r.text || "");
-      if (r.text && STOPP.test(t)) return null;
-      if (r.text && NOCHMAL.test(t) && t.split(" ").length <= 4) { await Sprache.sprich(frageText); continue; }
+      if (r.text && STOPP.test(t)) { await Sprache.sprich("Okay, Pause."); return null; }
+      if (r.text && NOCHMAL.test(t) && t.split(" ").length <= 4 && nochmal++ < 3) { await Sprache.sprich(frageText); continue; }
       if (r.text) return r.text;
-      if (versuch < 1) await Sprache.sprich("Ich habe nichts gehört. Sag es bitte nochmal.");
-      else return "";
+      if (++still >= 3) { await Sprache.sprich("Ich mache eine Pause. Tippe auf weiter zuhören, wenn du so weit bist."); return ""; }
+      await Sprache.sprich(still === 1 ? "Ich habe nichts gehört. Sag es bitte nochmal." : frageText);
     }
-    return "";
+    return null;
+  }
+
+  // Prüfen über den Server, mit Zeitmessung für ?debug=1
+  async function pruefe(daten) {
+    const t0 = performance.now();
+    const p = await Fortschritt.pruefe(daten);
+    Sprache.messung.pruefenMs = Math.round(performance.now() - t0) + (p ? "" : " (keine Prüfung)");
+    return p;
   }
 
   // ---------- Aufgaben-Pools ----------
@@ -263,28 +280,32 @@
         const leiste = sprachLeiste();
         leiste.querySelector(".leise").onclick = () => { stimme = false; runde++; Sprache.stopp(); leiste.remove(); };
         app.append(leiste, ant, fb, weiter);
-        (async () => {
-          const ft = frageText(a, modus);
-          await Sprache.sprich(ft);
+        const ft = frageText(a, modus);
+        const schleife = async (vorlesen) => {
+          if (vorlesen) await Sprache.sprich(ft);
           // während das Kind überlegt: Rückmeldungen und nächste Frage schon erzeugen
           Sprache.vorbereiten(rueckText(a, modus, true));
           Sprache.vorbereiten(rueckText(a, modus, false));
           if (aufgaben[i + 1]) Sprache.vorbereiten(frageText(aufgaben[i + 1], modus));
-          for (let versuch = 0; versuch < 2; versuch++) {
+          let unklar = 0;
+          while (!fertig && meine === runde) {
             const text = await frageUndHoere(meine, ft, leiste);
-            if (text === null || fertig || meine !== runde) return;
-            if (!text) { leiste.zeigeGehoert(""); return; } // Kind kann tippen
+            if (fertig || meine !== runde) return;
+            if (text === null || text === "") return leiste.pausiere(() => schleife(true));
             let id = lokalErkennen(modus.id, a, text);
             if (!id) {
-              const p = await Fortschritt.pruefe({ frage: `${a.wort} – ${a.hinweis}`, loesung: a.loesung, antwort: text, optionen: a.optionen.map((o) => ({ id: o.id, text: o.sprich || o.text })) });
+              const p = await pruefe({ frage: `${a.wort} – ${a.hinweis}`, loesung: a.loesung, antwort: text, optionen: a.optionen.map((o) => ({ id: o.id, text: o.sprich || o.text })) });
               if (meine !== runde || fertig) return;
               id = p && p.gewaehlt;
             }
             const o = a.optionen.find((x) => x.id === id);
             if (o) return antworte(o, true, text);
-            await Sprache.sprich(`Das habe ich nicht verstanden. Sag ${ODER(a.optionen.map((x) => x.sprich || x.text))}.`);
+            unklar++;
+            await Sprache.sprich(unklar === 1 ? `Das habe ich nicht verstanden. Sag ${ODER(a.optionen.map((x) => x.sprich || x.text))}.`
+              : `Nochmal: ${ODER(a.optionen.map((x) => x.sprich || x.text))}?`);
           }
-        })();
+        };
+        schleife(true);
       } else {
         app.append(ant, fb, weiter, h(`<div class="kbd">Tipp: Zahlentasten 1–${a.optionen.length} zum Antworten, Enter für weiter</div>`));
       }
@@ -394,25 +415,38 @@
       const leiste = sprachLeiste();
       leiste.querySelector(".leise").onclick = () => { stimme = false; runde++; Sprache.stopp(); leiste.remove(); };
       app.append(leiste, karte, urteilBox, knoepfe, faecherAnzeige());
-      (async () => {
+      // Selbstbewertung per Sprache (ohne Server oder wenn nichts zu prüfen war)
+      const selbst = async (einleitung) => {
+        umdrehen();
+        await Sprache.sprich(`${einleitung}Die Antwort ist: ${k.a}. Hast du es gewusst? Sag ja oder nein.`);
+        while (meine === runde && !bewertet) {
+          const r = await frageUndHoere(meine, "Hast du es gewusst? Sag ja oder nein.", leiste);
+          if (meine !== runde || bewertet) return;
+          if (!r) return leiste.pausiere(() => selbst(""));
+          const t = norm(r);
+          if (NEIN.test(t) || WEISS_NICHT.test(t) || / nicht gewusst /.test(t)) return bewerte(false, true);
+          if (JA.test(t) || / gewusst /.test(t)) return bewerte(true, true);
+          await Sprache.sprich("Sag einfach ja oder nein.");
+        }
+      };
+      const schleife = async () => {
         await Sprache.sprich(k.f);
         if (stapel[i + 1]) Sprache.vorbereiten(stapel[i + 1].f);
-        Sprache.vorbereiten("Die Antwort ist: " + k.a);
-        let text = "";
-        for (let versuch = 0; versuch < 2; versuch++) {
-          text = await frageUndHoere(meine, k.f, leiste);
-          if (text === null || umgedreht || meine !== runde) return;
-          if (!text) { umdrehen(); return; } // nichts gehört: Karte zeigen, Kind tippt
+        let unklar = 0;
+        while (meine === runde && !umgedreht) {
+          const text = await frageUndHoere(meine, k.f, leiste);
+          if (meine !== runde || umgedreht) return;
+          if (text === null || text === "") return leiste.pausiere(schleife);
           if (WEISS_NICHT.test(norm(text))) {
             umdrehen();
             await Sprache.sprich("Kein Problem. Die Antwort ist: " + k.a);
             if (meine === runde) bewerte(false, true);
             return;
           }
-          const p = await Fortschritt.pruefe({ frage: k.f, loesung: k.a, antwort: text });
+          const p = await pruefe({ frage: k.f, loesung: k.a, antwort: text });
           if (meine !== runde || umgedreht) return;
-          if (!p) break; // keine Prüfung möglich -> Kind bewertet selbst
-          if (p.urteil === "unklar" && versuch === 0) { await Sprache.sprich(p.rueckmeldung || "Sag es bitte nochmal."); continue; }
+          if (!p) return selbst(""); // keine Prüfung möglich -> Kind bewertet selbst
+          if (p.urteil === "unklar" && unklar++ < 2) { await Sprache.sprich(p.rueckmeldung || "Sag es bitte nochmal."); continue; }
           const ok = p.urteil === "richtig";
           urteilBox.className = "feedback " + (ok ? "ok" : "nein");
           urteilBox.innerHTML = `<div class="small muted">Du hast gesagt: „${text.replace(/</g, "&lt;")}“</div><b>${{ richtig: "Richtig! 🎉", teilweise: "Teilweise.", falsch: "Leider nicht.", unklar: "Nicht verstanden." }[p.urteil] || ""}</b> ${p.rueckmeldung}`;
@@ -424,15 +458,8 @@
           if (meine === runde) bewerte(ok ? true : p.urteil === "teilweise" ? null : false, true);
           return;
         }
-        // Selbstbewertung per Sprache (ohne Server)
-        umdrehen();
-        await Sprache.sprich("Die Antwort ist: " + k.a + ". Hast du es gewusst? Sag ja oder nein.");
-        const r = await frageUndHoere(meine, "Hast du es gewusst? Sag ja oder nein.", leiste);
-        if (!r || meine !== runde) return;
-        const t = norm(r);
-        if (NEIN.test(t) || WEISS_NICHT.test(t)) bewerte(false, true);
-        else if (JA.test(t) || / gewusst /.test(t)) bewerte(true, true);
-      })();
+      };
+      schleife();
     };
     zeige();
   }

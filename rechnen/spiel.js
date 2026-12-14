@@ -66,9 +66,9 @@
     const aufgaben = Array.from({ length: RUNDE }, () => stufe.neu());
     let i = 0, punkte = 0, gemeldet = false;
     const t0 = new Date(), fehler = [], antworten = [];
-    const melde = (abgebrochen) => {
+    const melde = (abgebrochen, endgueltig = true) => {
       if (gemeldet || i === 0) return;
-      gemeldet = true;
+      if (endgueltig) gemeldet = true;
       Fortschritt.sitzung(SPIEL, { modus: stufe.id, start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000), fragen: i, richtig: punkte, abgebrochen, fehler, antworten });
     };
     const naechste = () => {
@@ -81,7 +81,9 @@
           if (ok) punkte++; else fehler.push(key);
           antworten.push({ k: key, ok, q });
           const s = stand(); const it = s.items[key] || { r: 0, f: 0 }; ok ? it.r++ : it.f++; s.items[key] = it; Fortschritt.speichern(SPIEL, s);
-          i++; naechste();
+          i++;
+          if (i < RUNDE) melde(true, false); // Zwischenstand
+          naechste();
         },
       });
     };

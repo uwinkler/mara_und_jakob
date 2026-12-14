@@ -104,19 +104,42 @@
     }, 1200);
   }
 
-  let sendetSitzungen = false;
+  // Runden: eine Runde wird nach der ersten Antwort angelegt und danach bei jeder Antwort
+  // aktualisiert (Schlüssel = Startzeit). So sieht die Eltern-Übersicht auch angefangene
+  // Runden, wenn das Kind einfach aufhört. Ohne Netz bleibt der neueste Stand im Ausgang.
+  let sendetSitzungen = false, nochmal = false;
   async function sitzungenSenden(name) {
-    if (sendetSitzungen || !konto(name)) return;
+    if (!konto(name)) return;
+    if (sendetSitzungen) { nochmal = true; return; }
     sendetSitzungen = true;
     try {
-      let ausgang = lies(`ausgang:${name}`, []);
-      while (ausgang.length) {
-        await api("POST", "/collections/sitzungen/records", { kind: konto(name).id, ...ausgang[0] }, name);
-        ausgang = lies(`ausgang:${name}`, []).slice(1);
-        schreib(`ausgang:${name}`, ausgang);
+      for (;;) {
+        const ausgang = lies(`ausgang:${name}`, []);
+        if (!ausgang.length) break;
+        const eintrag = ausgang[0];
+        const ids = lies(`runden:${name}`, {});
+        const id = ids[eintrag.start];
+        let neu = null;
+        if (id) {
+          try { await api("PATCH", `/collections/sitzungen/records/${id}`, eintrag, name); }
+          catch (e) { if (e.message !== "HTTP 404") throw e; neu = true; }
+        }
+        if (!id || neu) {
+          const r = await api("POST", "/collections/sitzungen/records", { kind: konto(name).id, ...eintrag }, name);
+          ids[eintrag.start] = r.id;
+          // nur die letzten 30 Runden merken
+          const k = Object.keys(ids); if (k.length > 30) delete ids[k[0]];
+          schreib(`runden:${name}`, ids);
+        }
+        // erledigt – aber nur, wenn inzwischen kein neuerer Stand derselben Runde kam
+        const jetzt = lies(`ausgang:${name}`, []);
+        const i = jetzt.findIndex((x) => x.start === eintrag.start);
+        if (i >= 0 && JSON.stringify(jetzt[i]) === JSON.stringify(eintrag)) jetzt.splice(i, 1);
+        schreib(`ausgang:${name}`, jetzt);
       }
     } catch (e) { /* später erneut */ }
     sendetSitzungen = false;
+    if (nochmal) { nochmal = false; sitzungenSenden(name); }
   }
 
   // ---------- öffentliche Schnittstelle ----------
@@ -134,12 +157,14 @@
     },
     zuruecksetzen(spiel) { this.speichern(spiel, {}); },
 
-    // Eine gespielte Runde melden (für die Eltern-Übersicht). Ohne Netz wird sie
+    // Eine Runde melden (für die Eltern-Übersicht) – nach jeder Antwort mit dem aktuellen
+    // Stand aufrufen (abgebrochen: true, solange sie läuft), am Ende noch einmal. Ohne Netz wird sie
     // zwischengespeichert und beim nächsten Mal nachgeschickt.
     sitzung(spiel, daten) {
       const name = this.spieler();
       if (!this.angemeldet(name)) return;
-      const ausgang = lies(`ausgang:${name}`, []);
+      // gleiche Runde (gleiche Startzeit) ersetzt den älteren Stand im Ausgang
+      const ausgang = lies(`ausgang:${name}`, []).filter((x) => x.start !== daten.start);
       ausgang.push({ spiel, ...daten });
       schreib(`ausgang:${name}`, ausgang.slice(-100));
       sitzungenSenden(name);

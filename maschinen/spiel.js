@@ -36,29 +36,15 @@
     Fortschritt.speichern(SPIEL, s);
   }
 
-  // ---------- Sprachmodus ----------
+  // ---------- Sprachmodus (gemeinsame Bausteine: assets/sprache/sprachspiel.js) ----------
   // Fragen werden vorgelesen, das Kind antwortet laut. Eindeutige Antworten erkennt das
   // Spiel selbst (sofort), sonst und bei Lernkarten prüft Haiku auf dem Server.
-  const SPRACHE_KEY = "muj:sprache";
-  const sprachWunsch = () => { try { return localStorage.getItem(SPRACHE_KEY) === "1"; } catch (e) { return false; } };
-  const setzeSprachWunsch = (an) => { try { an ? localStorage.setItem(SPRACHE_KEY, "1") : localStorage.removeItem(SPRACHE_KEY); } catch (e) {} };
-  const hatSprache = () => !!window.Sprache && !!navigator.mediaDevices && !!window.AudioWorkletNode;
-  let sprachFehler = "";
+  const { norm, ODER, JA, NEIN, WEISS_NICHT, STOPP } = SprachSpiel;
   let runde = 0; // wechselt bei jedem neuen Bildschirm – alte Sprachabläufe hören dann auf
-  // Sprachmodus aktiv? Startet die Modelle bei Bedarf (muss in einem Tipp-Handler passieren)
-  function sprachAn() {
-    if (!sprachWunsch() || !hatSprache()) return false;
-    const lade = (p) => {
-      const el = document.querySelector(".stimme");
-      if (el && el.dataset.z === "laedt") el.querySelector(".was").textContent = `Lade Stimme und Ohren … ${Math.round(p * 100)} %`;
-    };
-    if (!Sprache.aktiv()) Sprache.starten(lade).catch((e) => { sprachFehler = e.message; setzeSprachWunsch(false); start(); });
-    return true;
-  }
-
-  const norm = (t) => " " + t.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
-    .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim() + " ";
-  const ODER = (xs) => xs.length > 1 ? xs.slice(0, -1).join(", ") + " oder " + xs[xs.length - 1] : xs.join("");
+  const sprachAn = () => SprachSpiel.an(() => start());
+  const sprachLeiste = () => SprachSpiel.leiste();
+  const frageUndHoere = (meine, frageText, leiste, vorlesen) => SprachSpiel.frageUndHoere(() => meine === runde, frageText, leiste, vorlesen);
+  const pruefe = (daten) => SprachSpiel.pruefe({ fach: "technik", ...daten });
 
   // Muster je Antwortmöglichkeit (auf normalisiertem Text)
   const MUSTER = {
@@ -66,11 +52,6 @@
     sortieren: { kraft: / kraft| antriebsmaschine/, transport: / transport| befoerder| foerdermaschine/, arbeit: / arbeit(?!end)/, info: / information| info | daten/ },
     elemente: { antrieb: / antrieb/, traeger: / traeger| trage/, uebertragung: / uebertrag/, steuer: / steuer/, arbeit: / arbeit/ },
   };
-  const NEIN = / (stimmt nicht|stimmt gar nicht|nicht richtig|nicht korrekt|falsch|nein|noe|quatsch) /;
-  const JA = / (stimmt|ja|jo|richtig|korrekt|genau|wahr|jawohl) /;
-  const WEISS_NICHT = / (weiss (ich )?nicht|keine ahnung|ich weiss es nicht|kein plan) /;
-  const NOCHMAL = /^ ?(nochmal|noch mal|wiederhol|wie bitte|was|hae)/;
-  const STOPP = / (stopp|stop|aufhoeren|hoer auf|pause|ende) $/;
 
   function lokalErkennen(modusId, a, text) {
     let t = norm(text);
@@ -79,56 +60,6 @@
     const m = MUSTER[modusId] || {};
     const treffer = Object.keys(m).filter((id) => m[id].test(t));
     return treffer.length === 1 ? treffer[0] : null;
-  }
-
-  // Anzeige: was gerade passiert (zuhören, nachdenken, sprechen) und was erkannt wurde
-  function sprachLeiste() {
-    const el = h(`<div class="stimme"><span class="punkt"></span><span class="was">Sprachmodus lädt …</span><span class="pegel"><i></i></span><button class="chip wieder" style="display:none">🎙️ Weiter zuhören</button><button class="chip leise" title="Sprachmodus für diese Runde aus">🔇</button></div>`);
-    const was = el.querySelector(".was"), pegel = el.querySelector(".pegel i");
-    const TEXT = { laedt: "Lade Stimme und Ohren …", spricht: "🔊 Ich lese vor … du kannst jederzeit antworten", hoert: "🎙️ Ich höre zu – sag deine Antwort", denkt: "💭 Moment …", bereit: "" };
-    Sprache.onZustand = (z, p) => {
-      el.dataset.z = z;
-      if (TEXT[z] !== undefined) was.textContent = TEXT[z];
-      pegel.style.width = z === "hoert" ? Math.round((p || 0) * 100) + "%" : "0";
-    };
-    el.zeigeGehoert = (t) => { was.textContent = t ? `Du: „${t}“` : "Nichts gehört"; };
-    // Pause: Knopf zeigen, der die Sprachschleife neu startet
-    el.pausiere = (weiter) => {
-      el.dataset.z = "pause";
-      was.textContent = "Pause – tippe, um weiterzumachen";
-      const b = el.querySelector(".wieder");
-      b.style.display = "";
-      b.onclick = () => { b.style.display = "none"; weiter(); };
-    };
-    return el;
-  }
-
-  // Einmal zuhören, mit einem zweiten Versuch bei Stille. -> Text, "" oder null (abgebrochen/Bildschirm weg)
-  // -> Text; "" nach längerer Stille (dann Pause); null wenn abgebrochen, "stopp" gesagt oder Bildschirm weg
-  // Liest `vorlesen` vor und hört dabei schon zu (Dazwischenreden geht).
-  async function frageUndHoere(meine, frageText, leiste, vorlesen = null) {
-    let still = 0, nochmal = 0, sage = vorlesen;
-    while (meine === runde) {
-      const r = await Sprache.hoere({ vorlesen: sage });
-      sage = null;
-      if (meine !== runde || r.abgebrochen) return null;
-      leiste.zeigeGehoert(r.text);
-      const t = norm(r.text || "");
-      if (r.text && STOPP.test(t)) { await Sprache.sprich("Okay, Pause."); return null; }
-      if (r.text && NOCHMAL.test(t) && t.split(" ").length <= 4 && nochmal++ < 3) { sage = frageText; continue; }
-      if (r.text) return r.text;
-      if (++still >= 3) { await Sprache.sprich("Ich mache eine Pause. Tippe auf weiter zuhören, wenn du so weit bist."); return ""; }
-      sage = still === 1 ? "Ich habe nichts gehört. Sag es bitte nochmal." : frageText;
-    }
-    return null;
-  }
-
-  // Prüfen über den Server, mit Zeitmessung für ?debug=1
-  async function pruefe(daten) {
-    const t0 = performance.now();
-    const p = await Fortschritt.pruefe(daten);
-    Sprache.messung.pruefenMs = Math.round(performance.now() - t0) + (p ? "" : " (keine Prüfung)");
-    return p;
   }
 
   // ---------- Aufgaben-Pools ----------
@@ -182,7 +113,7 @@
       modi.append(b);
     });
     app.append(modi);
-    if (hatSprache()) app.append(sprachSchalter());
+    app.append(SprachSpiel.schalter({ probe: "Hallo! So klinge ich. Welche Art von Maschine ist ein Mixer?" }));
     app.append(h(`<div class="card tipp small">
       <b>Der Detektiv-Trick</b>
       <ul>
@@ -191,48 +122,6 @@
       <p class="muted" style="margin:.6em 0 0">Ein Auto hat einen Motor – der Motor ist eine Kraftmaschine. Das <b>ganze Auto</b> bringt aber Menschen von A nach B: Transportmaschine!</p>
     </div>`));
     app.append(h(`<p class="small" style="margin-top:14px">📄 <a href="arbeitsblatt-maschinen-zuordnen.pdf">Arbeitsblatt zum Ausdrucken</a></p>`));
-  }
-
-  function sprachSchalter() {
-    const an = sprachWunsch();
-    const el = h(`<div class="card sprachkarte">
-      <label class="schalter"><input type="checkbox" ${an ? "checked" : ""}><span></span></label>
-      <div><b>🎙️ Sprachmodus</b> <span class="badge">neu</span>
-        <div class="muted small">Die Fragen werden vorgelesen und du antwortest laut – ganz ohne Tippen. Beim ersten Mal lädt das Spiel Stimme und Spracherkennung (ca. 150 MB), danach geht es sofort.</div>
-        <div class="stimmwahl" style="${an ? "" : "display:none"}">
-          <label class="small">Stimme: <select>${Sprache.stimmen.map((x) => `<option value="${x.id}" ${x.id === Sprache.stimme() ? "selected" : ""}>${x.name} – ${x.info}</option>`).join("")}</select></label>
-          <button class="chip probe">▶ Probe</button>
-        </div>
-        <div class="small status">${sprachFehler ? "⚠️ " + sprachFehler : an && Sprache.aktiv() ? "✓ bereit" : ""}</div></div>
-    </div>`);
-    const box = el.querySelector("input"), status = el.querySelector(".status");
-    const wahl = el.querySelector(".stimmwahl"), auswahl = el.querySelector("select");
-    const probe = () => Sprache.sprich("Hallo! So klinge ich. Welche Art von Maschine ist ein Mixer?");
-    const laden = (p) => { status.textContent = `Lade Stimme … ${Math.round(p * 100)} %`; };
-    // Probe: startet den Sprachmodus bei Bedarf (das Tippen erlaubt Mikrofon und Ton)
-    el.querySelector(".probe").onclick = () => {
-      (Sprache.aktiv() ? Promise.resolve() : Sprache.starten(laden))
-        .then(() => { status.textContent = "✓ bereit"; return probe(); })
-        .catch((e) => { status.textContent = "⚠️ " + e.message; });
-    };
-    auswahl.onchange = () => {
-      const st = Sprache.stimmen.find((x) => x.id === auswahl.value);
-      status.textContent = Sprache.aktiv() ? `Lade ${st.name} (${st.mb} MB) …` : "";
-      Sprache.setzeStimme(auswahl.value, laden)
-        .then(() => { if (Sprache.aktiv()) { status.textContent = "✓ bereit"; return probe(); } })
-        .catch((e) => { status.textContent = "⚠️ " + e.message; });
-    };
-    box.onchange = () => {
-      sprachFehler = "";
-      setzeSprachWunsch(box.checked);
-      wahl.style.display = box.checked ? "" : "none";
-      if (!box.checked) { status.textContent = ""; return; }
-      status.textContent = "Lade …";
-      Sprache.starten((p) => { status.textContent = `Lade Stimme und Ohren … ${Math.round(p * 100)} %`; })
-        .then(() => { status.textContent = "✓ bereit – wähle ein Spiel"; return Sprache.sprich("Hallo! Ich lese dir die Fragen vor. Wähle ein Spiel."); })
-        .catch((e) => { box.checked = false; setzeSprachWunsch(false); status.textContent = "⚠️ " + (e.name === "NotAllowedError" ? "Das Mikrofon ist nicht erlaubt." : e.message); });
-    };
-    return el;
   }
 
   // ---------- Quiz ----------

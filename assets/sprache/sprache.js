@@ -16,20 +16,49 @@
   const ASR = param.get("asr") || "auto";
   // Deutsche Piper-Stimmen, die mit dieser Bibliothek laufen ("modell#sprecher").
   // Die älteren "low"-Stimmen (Kerstin, Ramona, Eva, Karlsson, Pavoque) brechen ab, Thorsten "high" ist zu langsam.
-  // Frauenstimmen aus dem MLS-Modell nach Tonhöhe ausgesucht.
+  // MLS-Sprecher (viele Stimmen in einem Modell) klangen unbrauchbar – nicht aufgenommen.
   const STIMMEN = [
     { id: "de_DE-thorsten-medium", name: "Thorsten", info: "männlich, klar", mb: 63 },
     { id: "de_DE-thorsten_emotional-medium#0", name: "Thorsten fröhlich", info: "männlich, gut gelaunt", mb: 77 },
     { id: "de_DE-thorsten_emotional-medium#6", name: "Thorsten überrascht", info: "männlich, staunend", mb: 77 },
     { id: "de_DE-thorsten_emotional-medium#7", name: "Thorsten flüstert", info: "männlich, leise", mb: 77 },
-    { id: "de_DE-mls-medium#104", name: "Frauenstimme 1", info: "weiblich", mb: 77 },
-    { id: "de_DE-mls-medium#164", name: "Frauenstimme 2", info: "weiblich", mb: 77 },
-    { id: "de_DE-mls-medium#36", name: "Frauenstimme 3", info: "weiblich", mb: 77 },
-    { id: "de_DE-mls-medium#56", name: "Männerstimme 2", info: "männlich, tiefer", mb: 77 },
   ];
-  const gemerkt = () => { try { return localStorage.getItem("muj:stimme"); } catch (e) { return null; } };
-  let STIMME = param.get("stimme") || gemerkt() || "de_DE-thorsten-medium";
-  if (!STIMMEN.some((x) => x.id === STIMME) && !param.get("stimme")) STIMME = "de_DE-thorsten-medium";
+  // Englische Stimmen (für englische Wörter, im Text als «…» markiert). Alle getestet.
+  const STIMMEN_EN = [
+    { id: "en_GB-jenny_dioco-medium", name: "Jenny", info: "britisch, weiblich", mb: 63 },
+    { id: "en_GB-cori-medium", name: "Cori", info: "britisch, weiblich", mb: 63 },
+    { id: "en_GB-alan-medium", name: "Alan", info: "britisch, männlich", mb: 63 },
+    { id: "en_GB-alba-medium", name: "Alba", info: "schottisch, weiblich", mb: 63 },
+    { id: "en_GB-northern_english_male-medium", name: "Joe", info: "nordenglisch, männlich", mb: 63 },
+    { id: "en_US-amy-medium", name: "Amy", info: "amerikanisch, weiblich", mb: 63 },
+    { id: "en_US-lessac-medium", name: "Lessac", info: "amerikanisch, männlich", mb: 63 },
+  ];
+  const gemerkt = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  let STIMME = param.get("stimme") || gemerkt("muj:stimme") || "de_DE-thorsten-medium";
+  // "geraet:<Name>" = eingebaute Stimme des Geräts (Web Speech API, z. B. Anna/Siri auf dem iPad)
+  const istGeraetId = (id) => String(id).startsWith("geraet:");
+  if (!STIMMEN.some((x) => x.id === STIMME) && !istGeraetId(STIMME) && !param.get("stimme")) STIMME = "de_DE-thorsten-medium";
+  let STIMME_EN = param.get("stimme_en") || gemerkt("muj:stimme_en") || "en_GB-jenny_dioco-medium";
+  if (!STIMMEN_EN.some((x) => x.id === STIMME_EN) && !istGeraetId(STIMME_EN) && !param.get("stimme_en")) STIMME_EN = "en_GB-jenny_dioco-medium";
+
+  // ---------- Eingebaute Stimmen des Geräts ----------
+  const synth = window.speechSynthesis || null;
+  const geraetStimmen = (lang) => {
+    if (!synth) return [];
+    const gut = (v) => /premium|enhanced|erweitert|siri|neural|natural/i.test(v.name) ? 0 : 1;
+    return synth.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith(lang))
+      .sort((a, b) => gut(a) - gut(b) || a.name.localeCompare(b.name))
+      .map((v) => ({ id: "geraet:" + v.name, name: v.name, info: "Stimme des Geräts" + (v.localService === false ? ", online" : ""), mb: 0 }));
+  };
+  // iOS/Safari liefern die Liste erst nach einem Moment
+  const stimmenBereit = new Promise((ok) => {
+    if (!synth) return ok();
+    if (synth.getVoices().length) return ok();
+    synth.addEventListener && synth.addEventListener("voiceschanged", () => ok(), { once: true });
+    setTimeout(ok, 1500);
+  });
+  const stimmeFuer = (lang) => (lang === "en" ? STIMME_EN : STIMME);
+  const nutztGeraet = (lang) => istGeraetId(stimmeFuer(lang)) && !!synth;
   const DEBUG = param.has("debug");
 
   let ctx = null, mikro = null, knoten = null, worker = null, piper = null, bereit = null;
@@ -42,9 +71,13 @@
     onZustand: () => {},
     messung,
     aktiv: () => !!bereit,
-    stimmen: STIMMEN,
     stimme: () => STIMME,
+    stimmeEn: () => STIMME_EN,
+    stimmenBereit,
   };
+  // Auswahllisten: Piper-Stimmen plus eingebaute Stimmen des Geräts
+  Object.defineProperty(S, "stimmen", { get: () => [...STIMMEN, ...geraetStimmen("de")] });
+  Object.defineProperty(S, "stimmenEn", { get: () => [...STIMMEN_EN, ...geraetStimmen("en")] });
   const zustand = (z, pegel) => { try { S.onZustand(z, pegel); } catch (e) {} };
   const log = (...a) => { if (DEBUG) console.log("[sprache]", ...a); };
 
@@ -54,7 +87,7 @@
     .replace(/z\.\s?B\./g, "zum Beispiel").replace(/d\.\s?h\./g, "das heißt").replace(/u\.\s?a\./g, "unter anderem")
     .replace(/\bca\./g, "circa").replace(/\bbzw\./g, "beziehungsweise").replace(/\busw\./g, "und so weiter")
     .replace(/\s*→\s*/g, ": ").replace(/\s=\s/g, " ist ").replace(/\s*\/\s*/g, " oder ")
-    .replace(/[„“"»«]/g, "").replace(/\s[–—-]\s/g, ", ")
+    .replace(/[„“"]/g, "").replace(/\s[–—-]\s/g, ", ")
     .replace(/\n+/g, ". ").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
     .replace(/\.\s*\./g, ".").replace(/\s+/g, " ").trim();
 
@@ -67,6 +100,8 @@
     // iOS: "interrupted"/"suspended" nach Anruf, Siri, Sperre – sobald sichtbar, wieder anwerfen
     ctx.onstatechange = () => { if (ctx.state !== "running" && document.visibilityState === "visible") setTimeout(() => ctx.resume().catch(() => {}), 300); };
     try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch (e) {}
+    // iOS: Sprachausgabe des Geräts muss einmal im Tipp-Handler angestoßen werden
+    if (synth) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; synth.speak(u); } catch (e) {} }
     const mikroPromise = navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
@@ -83,7 +118,7 @@
       };
       const [hoeren] = await Promise.all([
         hoerenLaden((d, g, t) => { fortschritt["h:" + d] = { g, t }; melde(); }),
-        stimmeLaden((d, g, t) => { fortschritt["s:" + d] = { g, t }; melde(); }),
+        nutztGeraet("de") ? Promise.resolve() : S.ladeSprache("de", (p) => { fortschritt["s"] = { g: p, t: 1 }; melde(); }),
       ]);
       messung.geraet = hoeren.geraet;
       messung.modell = hoeren.modell;
@@ -163,77 +198,117 @@
     });
   }
 
-  // ---------- Piper (Vorlesen, Worker) ----------
-  let sprecher = null;
+  // ---------- Piper (Vorlesen, je Sprache ein Worker) ----------
+  // Deutsch lädt beim Start, Englisch erst beim ersten englischen Wort (oder S.ladeSprache("en")).
+  const sprecher = {}; // lang -> {worker, bereit: Promise}
   const tonWartend = new Map();
-  function stimmeLaden(fortschritt) {
-    return new Promise((ok, fehler) => {
-      sprecher = new Worker(BASIS + "sprechen-worker.js", { type: "module" });
-      sprecher.onmessage = (ev) => {
+  function stimmeLaden(fortschritt = () => {}, lang = "de") {
+    const alt = sprecher[lang];
+    if (alt) alt.worker.terminate();
+    const w = new Worker(BASIS + "sprechen-worker.js", { type: "module" });
+    const eintrag = { worker: w };
+    eintrag.bereit = new Promise((ok, fehler) => {
+      w.onmessage = (ev) => {
         const n = ev.data;
         if (n.typ === "fortschritt") fortschritt(n.datei, n.geladen || 0, n.gesamt || 0);
-        else if (n.typ === "bereit") { piper = true; ok(n); }
+        else if (n.typ === "bereit") { if (lang === "de") piper = true; ok(n); }
         else if (n.typ === "ton" || n.typ === "fehler") {
           const r = tonWartend.get(n.id);
           if (r) { tonWartend.delete(n.id); r(n); } else if (n.typ === "fehler") fehler(new Error(n.text));
         }
       };
-      sprecher.onerror = (e) => fehler(new Error("Sprachausgabe startet nicht: " + (e.message || "")));
-      sprecher.postMessage({ typ: "laden", stimme: STIMME });
+      w.onerror = (e) => fehler(new Error("Sprachausgabe startet nicht: " + (e.message || "")));
     });
+    eintrag.bereit.catch(() => { if (sprecher[lang] === eintrag) delete sprecher[lang]; });
+    sprecher[lang] = eintrag;
+    w.postMessage({ typ: "laden", stimme: lang === "en" ? STIMME_EN : STIMME });
+    return eintrag.bereit;
   }
+  S.ladeSprache = (lang, fortschritt) => (sprecher[lang] ? sprecher[lang].bereit : stimmeLaden((d, g, t) => fortschritt && fortschritt(t ? g / t : 0), lang));
 
-  function ton(t) {
-    if (!tonCache.has(t)) {
+  function ton({ t, lang }) {
+    const key = lang + ":" + t;
+    if (!tonCache.has(key)) {
       const p = (async () => {
+        await bereit; // erst wenn der Start fertig ist (sonst entstehen zwei Sprecher)
+        await S.ladeSprache(lang);
         const id = naechsteId++;
-        const n = await new Promise((ok) => { tonWartend.set(id, ok); sprecher.postMessage({ typ: "sprich", id, text: t }); });
+        const n = await new Promise((ok) => { tonWartend.set(id, ok); sprecher[lang].worker.postMessage({ typ: "sprich", id, text: t }); });
         if (n.typ === "fehler") throw new Error(n.text);
         messung.sprechenMs = Math.round(n.ms);
         return ctx.decodeAudioData(n.wav);
       })();
-      p.catch(() => tonCache.delete(t));
-      tonCache.set(t, p);
-      if (tonCache.size > 80) tonCache.delete(tonCache.keys().next().value);
+      p.catch(() => tonCache.delete(key));
+      tonCache.set(key, p);
+      if (tonCache.size > 120) tonCache.delete(tonCache.keys().next().value);
     }
-    return tonCache.get(t);
+    return tonCache.get(key);
   }
 
-  // In Sätze teilen: der erste Satz klingt schon, während der nächste noch entsteht
-  const saetze = (text) => (S.sprechbar(text).match(/[^.!?]+[.!?]*/g) || []).map((x) => x.trim()).filter((x) => /\w/.test(x));
+  // In Sätze teilen (der erste klingt schon, während der nächste entsteht); «…» = Englisch
+  const saetze = (text) => String(text || "").split(/(«[^»]*»)/).flatMap((stueck) => {
+    const lang = stueck.startsWith("«") ? "en" : "de";
+    const t = S.sprechbar(stueck.replace(/[«»]/g, ""));
+    return (t.match(/[^.!?]+[.!?]*/g) || []).map((x) => x.trim()).filter((x) => /\w/.test(x)).map((x) => ({ t: x, lang }));
+  });
 
   // Stimme wechseln: alten Sprecher beenden, neuen laden (Sprechen wartet so lange)
-  S.setzeStimme = (id, onFortschritt = () => {}) => {
-    STIMME = id;
-    try { localStorage.setItem("muj:stimme", id); } catch (e) {}
+  S.setzeStimme = (id, onFortschritt = () => {}, lang = "de") => {
+    if (lang === "en") STIMME_EN = id; else STIMME = id;
+    try { localStorage.setItem(lang === "en" ? "muj:stimme_en" : "muj:stimme", id); } catch (e) {}
     if (!bereit) return Promise.resolve();
     const vorher = bereit;
     bereit = (async () => {
       await vorher.catch(() => {});
       S.stopp();
-      if (sprecher) sprecher.terminate();
-      piper = false;
-      tonCache.clear();
+      for (const k of [...tonCache.keys()]) if (k.startsWith(lang + ":")) tonCache.delete(k);
+      if (istGeraetId(id)) return; // Gerätestimme: nichts zu laden
+      if (lang === "en" && !sprecher.en) return; // Englisch lädt erst bei Bedarf
       zustand("laedt");
       const t0 = performance.now();
-      await stimmeLaden((d, g, t) => onFortschritt(t ? g / t : 0));
+      await stimmeLaden((d, g, t) => onFortschritt(t ? g / t : 0), lang);
       messung.stimmeLadenMs = Math.round(performance.now() - t0);
       zustand("bereit");
     })();
     return bereit;
   };
 
-  S.vorbereiten = (text) => { if (bereit && piper && text) saetze(text).forEach((x) => ton(x).catch(() => {})); };
+  S.vorbereiten = (text) => { if (bereit && text) saetze(text).filter((x) => !nutztGeraet(x.lang)).forEach((x) => ton(x).catch(() => {})); };
+
+  // Ein Satz mit der Gerätestimme; liefert {fertig, stopp}
+  function sagGeraet({ t, lang }) {
+    const name = stimmeFuer(lang).slice(7);
+    const u = new SpeechSynthesisUtterance(t);
+    u.voice = synth.getVoices().find((v) => v.name === name) || null;
+    u.lang = lang === "en" ? "en-GB" : "de-DE";
+    let fertig;
+    const p = new Promise((ok) => {
+      const notfall = setTimeout(ok, t.length * 150 + 4000);
+      fertig = () => { clearTimeout(notfall); ok(); };
+      u.onend = fertig; u.onerror = fertig;
+    });
+    synth.speak(u);
+    return p;
+  }
 
   // Spielt Text ab; liefert {fertig: Promise, stopp()}
   function spiele(text) {
     const teile = saetze(text || "");
     let gestoppt = false, quelle = null;
-    teile.forEach((x) => ton(x).catch(() => {})); // alle anstoßen, Reihenfolge bleibt
+    teile.filter((x) => !nutztGeraet(x.lang)).forEach((x) => ton(x).catch(() => {})); // alle anstoßen, Reihenfolge bleibt
+    let geraetSpricht = false;
     const fertig = (async () => {
       zustand("spricht");
       const t0 = performance.now(); let erster = true;
       for (const x of teile) {
+        if (nutztGeraet(x.lang)) {
+          if (erster) { erster = false; messung.bisTonMs = Math.round(performance.now() - t0); }
+          geraetSpricht = true;
+          await sagGeraet(x);
+          geraetSpricht = false;
+          if (gestoppt) return;
+          continue;
+        }
         let buf;
         try { buf = await ton(x); } catch (e) { continue; }
         if (gestoppt) return;
@@ -250,7 +325,7 @@
         if (gestoppt) return;
       }
     })();
-    return { fertig, stopp: () => { gestoppt = true; if (quelle) try { quelle.stop(); } catch (e) {} } };
+    return { fertig, stopp: () => { gestoppt = true; if (quelle) try { quelle.stop(); } catch (e) {} if (geraetSpricht) synth.cancel(); } };
   }
 
   S.sprich = async (text) => {
@@ -271,7 +346,7 @@
   // Schwelle, damit das Echo der eigenen Stimme nicht auslöst). Die Wartezeit läuft erst
   // nach dem Vorlesen.
   const DAZWISCHEN = !param.has("nichtunterbrechen");
-  S.hoere = async ({ maxSek = 8, warteSek = 7, ruheSek = 0.8, vorlesen = null } = {}) => {
+  S.hoere = async ({ maxSek = 8, warteSek = 7, ruheSek = 0.8, vorlesen = null, sprache = "de" } = {}) => {
     await bereit;
     S.stopp();
     await wach();
@@ -334,7 +409,7 @@
     const id = naechsteId++;
     const t0 = performance.now();
     messung.sprechdauer = Math.round(audio.length / 16) / 1000;
-    const antwort = await new Promise((ok) => { wartend.set(id, ok); worker.postMessage({ typ: "erkenne", id, audio }, [audio.buffer]); });
+    const antwort = await new Promise((ok) => { wartend.set(id, ok); worker.postMessage({ typ: "erkenne", id, audio, sprache }, [audio.buffer]); });
     messung.hoerenMs = Math.round(performance.now() - t0);
     const text = saeubern(antwort.text || "");
     log("erkannt:", JSON.stringify(antwort.text), "->", JSON.stringify(text), unterbrochen ? "(dazwischen)" : "", messung);

@@ -43,6 +43,10 @@ Die Seite zeigt je Kind: zuletzt aktiv / „spielt gerade“, Runden und Zeit he
 Sterne und Trefferquote je Modus, Lernkartei-Fächer, die häufigsten Fehler und die letzten Runden. Sie aktualisiert sich jede Minute.
 Kinder sehen nur ihre eigenen Daten; nur das Eltern-Konto darf beide lesen, ändern darf es nichts.
 
+## Englisch-Vokabeln (`englisch/`, Branch `sprache`)
+
+Unit 1 (Klasse 6): 76 Wörter und 36 unregelmäßige Verben in `englisch/vokabeln.js` – Wortschatz wie im Lehrbuch, die Beispielsätze sind selbst geschrieben (keine Verlagsinhalte auf der Seite). Modi: Deutsch → Englisch, Englisch → Deutsch, unregelmäßige Verben; Tippen (4 Möglichkeiten) oder Sprache. Englische Wörter liest eine englische Stimme (im Text als «…» markiert), gesprochene englische Antworten erkennt Whisper mit `language: english`. Kurze Wörter verhört Whisper öfter – das Spiel nimmt dann die klanglich nächste der vier Möglichkeiten, wenn sie klar vorn liegt.
+
 ## Sprachmodus (Branch `sprache`, im Test)
 
 Fragen werden vorgelesen, die Kinder antworten laut. Erkennung und Stimme laufen **im Browser**, nur die Bewertung freier Antworten geht an den Server.
@@ -50,8 +54,9 @@ Fragen werden vorgelesen, die Kinder antworten laut. Erkennung und Stimme laufen
 | Teil | Was | Wo |
 |---|---|---|
 | Hören | Whisper über Transformers.js 4.3.2 – `whisper-base` mit WebGPU, sonst `whisper-tiny` (CPU) | `assets/sprache/hoeren-worker.js` |
-| Sprechen | Piper, Stimme wählbar (Thorsten, Thorsten emotional, MLS-Sprecher; ONNX, WASM) | `assets/sprache/sprechen-worker.js`, `assets/vendor/piper/` |
-| Ablauf | Mikrofon, Pausenerkennung (Pegel), Vorlesen satzweise, Vorab-Erzeugen | `assets/sprache/sprache.js` |
+| Sprechen | Piper (Thorsten, Thorsten emotional; englisch: Jenny, Cori, Alan …) oder die eingebauten Stimmen des Geräts | `assets/sprache/sprechen-worker.js`, `assets/vendor/piper/` |
+| Ablauf | Mikrofon, Pausenerkennung (Pegel), Vorlesen satzweise, Vorab-Erzeugen, Gerätestimmen | `assets/sprache/sprache.js` |
+| Spiel-Bausteine | Schalter/Stimmwahl, Sprachleiste, Zuhör-Schleife, Prüfen, Klangvergleich | `assets/sprache/sprachspiel.js` |
 | Prüfen | Claude Haiku 5.5 über PocketBase-Hook `POST /api/lernen/pruefen` (nur angemeldete Kinder, 30/min) | `server/pb_hooks/pruefen.pb.js` → julie `/root/lernspiele/pb_hooks/` |
 
 - Eindeutige Antworten bei den Sortier-Spielen („Arbeitsmaschine“, „stimmt nicht“) erkennt das Spiel selbst, ohne Server. Haiku kommt bei Lernkarten und bei unklaren Antworten dran.

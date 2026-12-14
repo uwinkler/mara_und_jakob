@@ -62,7 +62,9 @@ self.onmessage = (ev) => {
         postMessage({ typ: "bereit", ...info });
       } else if (n.typ === "erkenne") {
         const t0 = performance.now();
-        const out = await erkenner(n.audio, aufruf);
+        // Sprache je Aufruf (Englisch-Vokabeln); das deutsche "small"-Modell kann nur Deutsch
+        const opt = n.sprache === "en" && aufruf.language ? { language: "english", task: "transcribe" } : aufruf;
+        const out = await erkenner(n.audio, opt);
         postMessage({ typ: "text", id: n.id, text: (out.text || "").trim(), ms: performance.now() - t0 });
       }
     } catch (e) {

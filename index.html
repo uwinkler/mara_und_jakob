@@ -35,24 +35,26 @@
 
   <h2>Englisch</h2>
   <div class="grid">
-    <div class="card tile soon">
+    <a class="card tile" href="englisch/">
       <div class="emoji">🇬🇧</div>
-      <h3>Vokabeln</h3>
-      <span class="badge">kommt bald</span>
-    </div>
+      <h3>Englisch-Vokabeln</h3>
+      <div class="muted small">Unit 1: Wörter in beide Richtungen und unregelmäßige Verben – auch zum Hören und Sprechen.</div>
+      <p class="small" id="stand-englisch"></p>
+    </a>
   </div>
 
   <p class="muted small" style="margin-top:3em">Mit Geheimwort angemeldet, wird der Fortschritt auf allen Geräten gespeichert. Als Gast bleibt er nur in diesem Browser. · <a href="eltern/">Eltern</a></p>
 </main>
 <script src="assets/fortschritt.js"></script>
 <script>
-  const zeigeStand = () => {
-    const s = Fortschritt.laden("maschinen");
+  const SPIELE = ["maschinen", "englisch"];
+  const zeigeStand = () => SPIELE.forEach((spiel) => {
+    const s = Fortschritt.laden(spiel);
     const sterne = Object.values(s.sterne || {}).reduce((a, b) => a + b, 0);
-    document.getElementById("stand-maschinen").textContent =
+    document.getElementById("stand-" + spiel).textContent =
       Fortschritt.spieler() ? `⭐ ${sterne} Sterne gesammelt` : "";
-  };
-  const holen = () => Fortschritt.sync("maschinen", zeigeStand);
+  });
+  const holen = () => SPIELE.forEach((spiel) => Fortschritt.sync(spiel, zeigeStand));
   Fortschritt.spielerWahl(document.getElementById("spieler"), () => { zeigeStand(); holen(); });
   zeigeStand();
   holen();

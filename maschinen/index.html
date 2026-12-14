@@ -7,58 +7,6 @@
   <meta name="robots" content="noindex">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚙️</text></svg>">
   <link rel="stylesheet" href="../assets/style.css">
-  <style>
-    .modi { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: 14px; }
-    .modus { text-align: left; padding: 16px; }
-    .modus .emoji { font-size: 1.9rem; display: block; }
-    .modus b { display: block; margin: .2em 0; font-size: 1.05rem; }
-    .modus span.muted { font-weight: 400; font-size: .88rem; }
-    .frage { text-align: center; padding: 26px 18px; }
-    .frage .gross { font-size: 4rem; line-height: 1.1; }
-    .frage .wort { font-size: 1.8rem; font-weight: 700; margin-top: 6px; }
-    .frage .hinweis { color: var(--muted); margin-top: 4px; }
-    .antworten { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-top: 14px; }
-    .antworten button { padding: 16px 12px; font-size: 1.05rem; border-width: 2px; border-color: var(--farbe, var(--line)); }
-    .antworten button .sym { font-size: 1.4rem; display: block; }
-    .antworten button.richtig { background: var(--ok); color: #fff; border-color: var(--ok); }
-    .antworten button.falsch { background: var(--bad); color: #fff; border-color: var(--bad); }
-    .feedback { margin-top: 14px; padding: 14px 16px; border-radius: 12px; display: none; }
-    .feedback.ok { display: block; background: color-mix(in srgb, var(--ok) 15%, transparent); }
-    .feedback.nein { display: block; background: color-mix(in srgb, var(--bad) 13%, transparent); }
-    .leiste { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
-    .leiste .progress { flex: 1; }
-    .ende { text-align: center; padding: 30px 18px; }
-    .ende .stars { font-size: 2.6rem; }
-    .flip { min-height: 220px; display: flex; flex-direction: column; justify-content: center; text-align: center; cursor: pointer; }
-    .flip .seite { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-    .flip .text { font-size: 1.3rem; margin-top: 8px; white-space: pre-line; }
-    .faecher { display: flex; gap: 6px; margin-top: 10px; }
-    .faecher div { flex: 1; text-align: center; padding: 6px 2px; border-radius: 10px; background: var(--line); font-size: .85rem; }
-    .faecher b { display: block; font-size: 1.15rem; }
-    .tipp { margin-top: 18px; }
-    .tipp ul { margin: .4em 0 0; padding-left: 1.2em; }
-    .kbd { font-size: .8rem; color: var(--muted); margin-top: 10px; text-align: center; }
-    /* Sprachmodus */
-    .sprachkarte { display: flex; gap: 14px; align-items: flex-start; margin-top: 14px; }
-    .schalter { position: relative; flex: none; width: 52px; height: 30px; margin-top: 2px; }
-    .schalter input { opacity: 0; width: 0; height: 0; }
-    .schalter span { position: absolute; inset: 0; border-radius: 30px; background: var(--line); transition: .2s; cursor: pointer; }
-    .schalter span::before { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: .2s; box-shadow: 0 1px 3px #0003; }
-    .schalter input:checked + span { background: var(--ok); }
-    .schalter input:checked + span::before { transform: translateX(22px); }
-    .stimme { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); min-height: 44px; }
-    .stimme .was { flex: 1; font-size: .95rem; }
-    .stimme .punkt { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; }
-    .stimme[data-z="hoert"] .punkt { background: #e03131; animation: puls 1s infinite; }
-    .stimme[data-z="spricht"] .punkt { background: #1971c2; }
-    .stimme[data-z="denkt"] .punkt { background: #f08c00; animation: puls .6s infinite; }
-    .stimme .pegel { width: 60px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-    .stimme .pegel i { display: block; height: 100%; width: 0; background: #e03131; transition: width .08s; }
-    .stimme .leise { padding: 4px 8px; }
-    .stimmwahl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-    .stimmwahl select { font: inherit; font-size: .9rem; padding: 5px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); max-width: 100%; }
-    @keyframes puls { 50% { opacity: .35; } }
-  </style>
 </head>
 <body>
 <main>
@@ -72,6 +20,7 @@
 <script src="../assets/fortschritt.js"></script>
 <script src="daten.js"></script>
 <script src="../assets/sprache/sprache.js"></script>
+<script src="../assets/sprache/sprachspiel.js"></script>
 <script src="spiel.js"></script>
 </body>
 </html>

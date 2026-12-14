@@ -125,7 +125,7 @@
 
     // Gesprochene Antwort vom Server (Claude Haiku) prüfen lassen.
     // -> {urteil, gewaehlt, rueckmeldung} oder null (Gast, offline, keine Prüfung eingerichtet)
-    async pruefe({ frage, loesung, antwort, optionen }) {
+    async pruefe({ frage, loesung, antwort, optionen, fach }) {
       const name = this.spieler();
       if (!this.angemeldet(name)) return null;
       try {
@@ -135,7 +135,7 @@
         const res = await fetch(API + "/lernen/pruefen", {
           method: "POST", signal: ctrl.signal,
           headers: { "Content-Type": "application/json", Authorization: k.token },
-          body: JSON.stringify({ frage, loesung, antwort, optionen }),
+          body: JSON.stringify({ frage, loesung, antwort, optionen, fach }),
         });
         clearTimeout(t);
         return res.ok ? await res.json() : null;

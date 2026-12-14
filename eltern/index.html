@@ -61,8 +61,12 @@
   const KEY = "muj:eltern";
   const app = document.getElementById("app");
   const ICON = { Mara: "🦊", Jakob: "🦉" };
-  const MODI = { sortieren: "Maschinen sortieren", richtigfalsch: "Stimmt das?", elemente: "Funktionselemente", karten: "Lernkarten" };
-  const SPIELE = { maschinen: "Maschinen-Detektiv" };
+  // Spiele und ihre Modi (neues Spiel: hier eintragen)
+  const SPIELE = {
+    maschinen: { name: "⚙️ Maschinen-Detektiv", modi: { sortieren: "Maschinen sortieren", richtigfalsch: "Stimmt das?", elemente: "Funktionselemente", karten: "Lernkarten" } },
+    englisch: { name: "🇬🇧 Englisch-Vokabeln", modi: { "de-en": "Deutsch → Englisch", "en-de": "Englisch → Deutsch", verben: "Unregelmäßige Verben" } },
+  };
+  const modusName = (s) => ((SPIELE[s.spiel] || {}).modi || {})[s.modus] || s.modus;
 
   const lies = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   const schreib = (v) => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch (e) {} };
@@ -131,7 +135,8 @@
     const [art, ...rest] = key.split(":");
     const name = rest.join(":");
     if (art === "karte") return `„${name}“`;
-    return ["art", "rf", "el"].includes(art) ? name : key;
+    if (art === "verb") return `${name} (Verb)`;
+    return ["art", "rf", "el", "vok"].includes(art) ? name : key;
   }
 
   function kindKarte(kind, sitzungen, staende) {
@@ -143,9 +148,9 @@
     const summe = (xs, f) => xs.reduce((a, x) => a + (x[f] || 0), 0);
     const quote = (xs) => { const f = summe(xs, "fragen"); return f ? Math.round((100 * summe(xs, "richtig")) / f) + " %" : "–"; };
 
-    const stand = staende.find((s) => s.spiel === "maschinen");
-    const st = (stand && stand.stand) || {};
-    const zuletzt = [stand && stand.updated, sitzungen[0] && sitzungen[0].created].filter(Boolean).sort().pop();
+    const standVon = (spiel) => ((staende.find((s) => s.spiel === spiel) || {}).stand) || {};
+    const st = standVon("maschinen");
+    const zuletzt = [...staende.map((s) => s.updated), sitzungen[0] && sitzungen[0].created].filter(Boolean).sort().pop();
     const jetzt = zuletzt && Date.now() - new Date(zuletzt) < 10 * 60000;
 
     // Balken: Minuten je Tag, 14 Tage
@@ -156,14 +161,18 @@
     const tagNamen = tage.map((t) => `<span>${"SMDMDFS"[new Date(t).getDay()]}</span>`).join("");
 
     // Modi: Sterne + Trefferquote (14 Tage)
-    const modiZeilen = Object.entries(MODI).map(([id, n]) => {
-      const xs = s14.filter((s) => s.modus === id);
-      const sterne = id === "karten" ? "" : "★".repeat((st.sterne || {})[id] || 0) + "☆".repeat(3 - ((st.sterne || {})[id] || 0));
-      return `<span>${n}</span><span class="stars" style="color:#f08c00">${sterne}</span><span class="quote">${xs.length ? `${xs.length}× · ${quote(xs)}` : "–"}</span>`;
-    }).join("");
+    const spielBlock = (spiel) => {
+      const sst = standVon(spiel);
+      const zeilen = Object.entries(SPIELE[spiel].modi).map(([id, n]) => {
+        const xs = s14.filter((s) => (s.spiel || "maschinen") === spiel && s.modus === id);
+        const sterne = id === "karten" ? "" : "★".repeat((sst.sterne || {})[id] || 0) + "☆".repeat(3 - ((sst.sterne || {})[id] || 0));
+        return `<span>${n}</span><span class="stars" style="color:#f08c00">${sterne}</span><span class="quote">${xs.length ? `${xs.length}× · ${quote(xs)}` : "–"}</span>`;
+      }).join("");
+      return `<h3>${SPIELE[spiel].name}</h3><div class="modi">${zeilen}</div>`;
+    };
 
     // Schwachstellen aus dem Spielstand
-    const schwach = Object.entries(st.items || {})
+    const schwach = Object.keys(SPIELE).flatMap((sp) => Object.entries(standVon(sp).items || {}))
       .filter(([, v]) => v.f > 0)
       .map(([k, v]) => ({ k, v, score: v.f - v.r * 0.5 }))
       .filter((x) => x.score > 0)
@@ -175,7 +184,7 @@
 
     const zeilen = sitzungen.slice(0, 15).map((s) => `<tr>
       <td>${zeit(s.created)}</td>
-      <td>${s.sprache ? '<span title="mit Sprache gespielt">🎙️</span> ' : ""}${esc(MODI[s.modus] || s.modus)}${s.abgebrochen ? ' <span class="muted">(abgebrochen)</span>' : ""}<div class="fehlerliste">${(s.fehler || []).map(lesbar).map(esc).join(", ")}</div></td>
+      <td>${s.sprache ? '<span title="mit Sprache gespielt">🎙️</span> ' : ""}${esc(modusName(s))}${s.abgebrochen ? ' <span class="muted">(abgebrochen)</span>' : ""}<div class="fehlerliste">${(s.fehler || []).map(lesbar).map(esc).join(", ")}</div></td>
       <td class="num">${s.richtig}/${s.fragen}</td>
       <td class="num">${dauer(s.dauer_s)}</td></tr>`).join("");
 
@@ -189,9 +198,8 @@
       </div>
       <h3>Übungszeit, 14 Tage</h3>
       <div class="balken">${balken}</div><div class="tage">${tagNamen}</div>
-      <h3>${SPIELE.maschinen}</h3>
-      <div class="modi">${modiZeilen}</div>
-      <h3>Lernkartei (gesehene Karten)</h3>
+      ${Object.keys(SPIELE).map(spielBlock).join("")}
+      <h3>Lernkartei Maschinen (gesehene Karten)</h3>
       <div class="faecher">${fach.map((c, i) => `<div>Fach ${i + 1}<b>${c}</b></div>`).join("")}</div>
       <h3>Hier hakt es noch</h3>
       ${schwach ? `<div class="schwach">${schwach}</div>` : '<div class="leer-hinweis">Noch keine Fehler – oder noch nicht gespielt.</div>'}

@@ -168,8 +168,8 @@
         const ok = id === a.richtig;
         if (ok) punkte++; else fehler.push(a.key);
         antworten.push({ k: a.key, ok, q: perSprache ? "sprache" : "tippen" });
-        melde(true, false); // Zwischenstand
         beantwortet++;
+        melde(true, false); // Zwischenstand – falls das Kind einfach aufhört
         if (perSprache) gesprochen++;
         merke(a.key, ok);
         [...ant.children].forEach((b) => {

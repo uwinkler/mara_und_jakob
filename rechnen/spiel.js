@@ -120,6 +120,7 @@
       <div class="papier"><canvas class="grund"></canvas><canvas class="tinte"></canvas>
         <div class="ergebnis"></div></div>
     </div>`);
+    blatt.dataset.aufgabe = `${aufgabe.a}:${aufgabe.d}`; // für automatische Tests
     document.body.append(blatt);
     const papier = blatt.querySelector(".papier"), grund = blatt.querySelector(".grund"), tinte = blatt.querySelector(".tinte");
     const ergebnis = blatt.querySelector(".ergebnis");

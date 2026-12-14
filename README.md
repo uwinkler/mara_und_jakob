@@ -45,9 +45,13 @@ Die Seite zeigt je Kind: zuletzt aktiv / „spielt gerade“, Runden und Zeit he
 Sterne und Trefferquote je Modus, Lernkartei-Fächer, die häufigsten Fehler und die letzten Runden. Sie aktualisiert sich jede Minute.
 Kinder sehen nur ihre eigenen Daten; nur das Eltern-Konto darf beide lesen, ändern darf es nichts.
 
+## Tutor (Lernstand + Empfehlungen, Branch `sprache`)
+
+`GET /api/lernen/tutor` (`server/pb_hooks/tutor.pb.js`) rechnet aus der Tabelle `sitzungen` – jede Runde speichert ihre Einzelantworten `antworten: [{k, ok, q}]` (q: tippen, sprache, ki, selbst) – den Lernstand: Beherrschung je Lernziel (gewichteter Schnitt, Selbstbewertung zählt halb) und Leitner-Kästen je Aufgabe (1/2/4/8/16 Tage, in Kalendertagen). Empfehlungen: fällige Wiederholungen → schwache Ziele → lange nicht geübt → neue Ziele, deren Voraussetzung sitzt (Lernziele und Voraussetzungen stehen oben im Hook). Anzeige: „Dein Tutor empfiehlt heute“ auf der Startseite (`assets/tutor.js`), Direktlinks `spiel/?modus=…&wiederholen=1` markieren den Modus und bieten die fälligen Aufgaben zuerst an; die Eltern-Übersicht zeigt Empfehlungen und Lernstand je Kind.
+
 ## Schriftlich dividieren mit Stift (`rechnen/`, Prototyp, Branch `sprache`)
 
-Vollbild-Kästchenpapier fürs iPad (Apple Pencil; sobald ein Stift benutzt wurde, zählen Finger/Handballen nicht). 3 Stufen (ohne Komma, mit Komma, Nullen anhängen), je 5 Aufgaben aus einem Generator. „✓ Fertig“ schickt ein zugeschnittenes JPEG (~15 KB) an `POST /api/lernen/bild-pruefen`: ein Bild-Modell über OpenRouter liest das Ergebnis und den Rechenweg (`server/pb_hooks/bild-pruefen.pb.js`), **ob es stimmt, rechnet der Server selbst nach**. Ohne Schlüssel oder als Gast: Lösung zeigen, Kind bewertet selbst.
+Vollbild-Kästchenpapier fürs iPad (Apple Pencil; sobald ein Stift benutzt wurde, zählen Finger/Handballen nicht). 3 Stufen (ohne Komma, mit Komma, Nullen anhängen), je 5 Aufgaben aus einem Generator. „💡 Hilfe“ spielt ein ähnliches Beispiel als Animation mit Stimme ab (`rechnen/hilfe.js`, Schritte selbst berechnet). „✓ Fertig“ schickt ein zugeschnittenes JPEG (~15 KB) an `POST /api/lernen/bild-pruefen`: ein Bild-Modell über OpenRouter liest das Ergebnis und den Rechenweg (`server/pb_hooks/bild-pruefen.pb.js`), **ob es stimmt, rechnet der Server selbst nach**. Ohne Schlüssel oder als Gast: Lösung zeigen, Kind bewertet selbst.
 
 KI-Zugang für alle Prüfungen: `server/pb_hooks/ki.js` – `OPENROUTER_API_KEY` in `/root/lernspiele/.env` (Bild: `LERNEN_BILD_MODELLE`, Standard `google/gemini-3.8-flash,anthropic/claude-haiku-5.5`; Text: `LERNEN_TEXT_MODELLE`, Standard `anthropic/claude-haiku-5.5`), sonst `ANTHROPIC_API_KEY` (nur Text).
 

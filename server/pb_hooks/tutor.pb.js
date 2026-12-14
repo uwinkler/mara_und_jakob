@@ -22,6 +22,16 @@ routerAdd("GET", "/api/lernen/tutor", (e) => {
     { id: "rechnen:division-1", titel: "Dividieren ohne Komma", link: "rechnen/?modus=division-1" },
     { id: "rechnen:division-2", titel: "Dividieren mit Komma", link: "rechnen/?modus=division-2", vor: "rechnen:division-1" },
     { id: "rechnen:division-3", titel: "Dividieren: Nullen anhängen", link: "rechnen/?modus=division-3", vor: "rechnen:division-2" },
+    { id: "rechnen:mult-komma", titel: "Mal mit Komma", link: "rechnen/?modus=mult-komma" },
+    { id: "rechnen:div-komma", titel: "Geteilt durch Kommazahl", link: "rechnen/?modus=div-komma", vor: "rechnen:mult-komma" },
+    { id: "rechnen:kuerzen", titel: "Brüche kürzen", link: "rechnen/?modus=kuerzen" },
+    { id: "rechnen:erweitern", titel: "Brüche erweitern", link: "rechnen/?modus=erweitern" },
+    { id: "rechnen:bruch-dezimal", titel: "Bruch → Dezimalzahl", link: "rechnen/?modus=bruch-dezimal", vor: "rechnen:erweitern" },
+    { id: "rechnen:dezimal-bruch", titel: "Dezimalzahl → Bruch", link: "rechnen/?modus=dezimal-bruch", vor: "rechnen:kuerzen" },
+    { id: "rechnen:vergleichen", titel: "Brüche und Dezimalzahlen vergleichen", link: "rechnen/?modus=vergleichen", vor: "rechnen:bruch-dezimal" },
+    { id: "rechnen:anteil", titel: "Anteile berechnen", link: "rechnen/?modus=anteil" },
+    { id: "rechnen:dreisatz", titel: "Dreisatz", link: "rechnen/?modus=dreisatz" },
+    { id: "rechnen:antiproportional", titel: "Dreisatz (je mehr, desto weniger)", link: "rechnen/?modus=antiproportional", vor: "rechnen:dreisatz" },
   ];
   const TAG = 86400000, ABSTAND = [0, 1, 2, 4, 8, 16];
   const tag = (t) => Math.floor((t + 3600000) / TAG); // Kalendertag (MEZ)
@@ -67,7 +77,7 @@ routerAdd("GET", "/api/lernen/tutor", (e) => {
       ? r.antworten.map((a) => ({ k: a.k, ok: !!a.ok, selbst: a.q === "selbst" }))
       : r.fehler.map((k) => ({ k: k, ok: false, selbst: false })); // alte Runden: nur Fehler bekannt
     for (const ev of ereignisse) {
-      if (!ev.k || ev.k.startsWith("div:")) continue; // Rechenaufgaben sind zufällig – nur je Stufe
+      if (!ev.k || ev.k.startsWith("div:") || ev.k.startsWith("auf:")) continue; // Rechenaufgaben sind zufällig – nur je Art
       const it = s.items[ev.k] || { kasten: 0, zuletzt: 0, falsch: 0, richtig: 0 };
       if (ev.ok) { it.kasten = ev.selbst ? Math.min(Math.max(it.kasten, 1) + 1, Math.max(it.kasten, 2)) : Math.min(5, it.kasten + 1); it.richtig++; }
       else { it.kasten = 1; it.falsch++; }

@@ -49,7 +49,11 @@ Kinder sehen nur ihre eigenen Daten; nur das Eltern-Konto darf beide lesen, änd
 
 `GET /api/lernen/tutor` (`server/pb_hooks/tutor.pb.js`) rechnet aus der Tabelle `sitzungen` – jede Runde speichert ihre Einzelantworten `antworten: [{k, ok, q}]` (q: tippen, sprache, ki, selbst) – den Lernstand: Beherrschung je Lernziel (gewichteter Schnitt, Selbstbewertung zählt halb) und Leitner-Kästen je Aufgabe (1/2/4/8/16 Tage, in Kalendertagen). Empfehlungen: fällige Wiederholungen → schwache Ziele → lange nicht geübt → neue Ziele, deren Voraussetzung sitzt (Lernziele und Voraussetzungen stehen oben im Hook). Anzeige: „Dein Tutor empfiehlt heute“ auf der Startseite (`assets/tutor.js`), Direktlinks `spiel/?modus=…&wiederholen=1` markieren den Modus und bieten die fälligen Aufgaben zuerst an; die Eltern-Übersicht zeigt Empfehlungen und Lernstand je Kind.
 
-## Schriftlich dividieren mit Stift (`rechnen/`, Prototyp, Branch `sprache`)
+## Mathe mit Stift (`rechnen/`)
+
+13 Aufgabenarten nach den Tagesblättern und Arbeitsblättern Klasse 6 (Stand 2026-12-14): schriftlich dividieren (3 Stufen), Mal mit Komma, Geteilt durch Kommazahl, Kürzen, Erweitern, Bruch ↔ Dezimalzahl, Vergleichen, Anteile, Dreisatz (proportional und antiproportional). Generatoren und Erklärschritte: `rechnen/aufgaben.js` (neue Art = ein `art({...})`-Block mit `neu()` und `erklaere()`; dann in `server/pb_hooks/tutor.pb.js` und `eltern/index.html` eintragen). Das Blatt setzt Brüche übereinander und zeigt orange Antwortkästchen; die Prüfung liest Zahlen, Brüche (müssen genau so dastehen, z. B. gekürzt) und Vergleichszeichen.
+
+### Schriftlich dividieren
 
 Vollbild-Kästchenpapier fürs iPad (Apple Pencil; sobald ein Stift benutzt wurde, zählen Finger/Handballen nicht). 3 Stufen (ohne Komma, mit Komma, Nullen anhängen), je 5 Aufgaben aus einem Generator. „💡 Hilfe“ spielt ein ähnliches Beispiel als Animation mit Stimme ab (`rechnen/hilfe.js`, Schritte selbst berechnet). „✓ Fertig“ schickt ein zugeschnittenes JPEG (~15 KB) an `POST /api/lernen/bild-pruefen`: ein Bild-Modell über OpenRouter liest das Ergebnis und den Rechenweg (`server/pb_hooks/bild-pruefen.pb.js`), **ob es stimmt, rechnet der Server selbst nach**. Ohne Schlüssel oder als Gast: Lösung zeigen, Kind bewertet selbst.
 

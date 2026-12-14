@@ -1,4 +1,5 @@
-// Schriftlich dividieren – mit Stift auf Kästchenpapier (Vollbild). „Fertig“ schickt ein Bild des
+// Mathe mit Stift – auf Kästchenpapier (Vollbild). Aufgabenarten: schriftliche Division (hier)
+// und die Arten aus aufgaben.js (Dezimalzahlen, Brüche, Dreisatz). „Fertig“ schickt ein Bild des
 // Blatts an den Server; ein Bild-Modell (OpenRouter) liest das Ergebnis, der Server rechnet nach.
 // Ohne Server (Gast, offline, kein Schlüssel): Lösung zeigen, das Kind bewertet selbst.
 (function () {
@@ -18,7 +19,7 @@
     if (k) s = s.slice(0, -k) + "," + s.slice(-k);
     return s.replace(/,?0+$/, (m) => (m.startsWith(",") || s.includes(",") ? "" : m)).replace(/,$/, "");
   };
-  const STUFEN = [
+  const DIVISION = [
     { id: "division-1", titel: "Ohne Komma", text: "Ganze Zahl geteilt durch eine Ziffer.", bsp: "156 : 4 = 39",
       neu: () => { const d = zufall(2, 9), q = zufall(12, 249); return { a: String(q * d), d, l: String(q) }; } },
     { id: "division-2", titel: "Mit Komma", text: "Das Komma im Ergebnis setzen, wenn du es überschreitest.", bsp: "15,5 : 5 = 3,1",
@@ -40,24 +41,32 @@
           return { a: fmt(dk ? D / 10 : D / 100, dk), d, l: fmt(Q, 2) };
         }
       } },
-  ];
+  ].map((st) => ({ ...st, thema: "Schriftlich dividieren", division: true,
+    neu: ((n) => () => { const x = n(); return { ...x, zeige: `${x.a} : ${x.d} =` }; })(st.neu) }));
+  // alle Aufgabenarten, nach Thema
+  const STUFEN = [...DIVISION, ...MatheAufgaben.ARTEN];
+  const schluessel = (st, x) => (st.division ? `div:${x.a}:${x.d}` : `auf:${st.id}:${x.zeige}`);
 
   // ---------- Start ----------
   function start() {
     schliesseBlatt();
     const s = stand();
     app.innerHTML = "";
-    app.append(h(`<p class="muted">Rechne mit dem Stift auf Kästchenpapier – am besten im Vollbild. Wenn du fertig bist, tippe auf <b>✓ Fertig</b>: Das Spiel liest dein Ergebnis und sagt dir, ob es stimmt.</p>`));
-    const liste = h(`<div class="stufen"></div>`);
-    STUFEN.forEach((st) => {
-      const b = h(`<button class="card modus"><b>${st.titel}</b><span class="muted small">${st.text}</span><div class="bsp">${st.bsp}</div><div style="margin-top:6px"><span class="stars">${sternText(s.sterne[st.id] || 0)}</span></div></button>`);
-      b.onclick = () => runde(st);
-      liste.append(b);
-    });
-    app.append(liste);
+    app.append(h(`<p class="muted">Rechne mit dem Stift auf Kästchenpapier – am besten im Vollbild. Wenn du fertig bist, tippe auf <b>✓ Fertig</b>: Das Spiel liest dein Ergebnis und sagt dir, ob es stimmt. Mit <b>💡 Hilfe</b> erklärt es dir ein ähnliches Beispiel.</p>`));
     const tp = Tutor.param();
-    const empf = tp.modus ? STUFEN.findIndex((x) => x.id === tp.modus) : -1;
-    if (empf >= 0) liste.children[empf].classList.add("empfohlen");
+    const knoepfe = {};
+    for (const thema of [...new Set(STUFEN.map((st) => st.thema))]) {
+      app.append(h(`<h2>${thema}</h2>`));
+      const liste = h(`<div class="stufen"></div>`);
+      STUFEN.filter((st) => st.thema === thema).forEach((st) => {
+        const b = h(`<button class="card modus"><b>${st.titel}</b><span class="muted small">${st.text}</span><div class="bsp">${st.bsp}</div><div style="margin-top:6px"><span class="stars">${sternText(s.sterne[st.id] || 0)}</span></div></button>`);
+        b.onclick = () => runde(st);
+        knoepfe[st.id] = b;
+        liste.append(b);
+      });
+      app.append(liste);
+    }
+    if (tp.modus && knoepfe[tp.modus]) { knoepfe[tp.modus].classList.add("empfohlen"); knoepfe[tp.modus].scrollIntoView({ block: "center" }); }
     if (!Fortschritt.angemeldet()) app.append(h(`<p class="small muted" style="margin-top:14px">Als Gast prüfst du dein Ergebnis selbst. Mit Geheimwort angemeldet liest das Spiel deine Handschrift.</p>`));
   }
 
@@ -77,7 +86,7 @@
         stufe,
         abbrechen: () => { melde(true); start(); },
         fertig: (ok, q = "ki") => {
-          const key = `div:${aufgaben[i].a}:${aufgaben[i].d}`;
+          const key = schluessel(stufe, aufgaben[i]);
           if (ok) punkte++; else fehler.push(key);
           antworten.push({ k: key, ok, q });
           const s = stand(); const it = s.items[key] || { r: 0, f: 0 }; ok ? it.r++ : it.f++; s.items[key] = it; Fortschritt.speichern(SPIEL, s);
@@ -128,13 +137,74 @@
       <div class="papier"><canvas class="grund"></canvas><canvas class="tinte"></canvas>
         <div class="ergebnis"></div></div>
     </div>`);
-    blatt.dataset.aufgabe = `${aufgabe.a}:${aufgabe.d}`; // für automatische Tests
+    blatt.dataset.aufgabe = stufe.division ? `${aufgabe.a}:${aufgabe.d}` : aufgabe.zeige; // für automatische Tests
+    blatt.dataset.loesung = aufgabe.l;
     document.body.append(blatt);
     const papier = blatt.querySelector(".papier"), grund = blatt.querySelector(".grund"), tinte = blatt.querySelector(".tinte");
     const ergebnis = blatt.querySelector(".ergebnis");
     const striche = []; // {radierer, punkte: [[x,y,breite]]}
     let werkzeug = "stift", stiftGesehen = false, aktiv = null, hilfeGenutzt = false;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
+
+    // Aufgabe aufs Kästchenpapier setzen: Sachtext oben (über die Breite umbrochen), darunter die
+    // Rechenzeile – Ziffern je Kästchen, Komma an die Linie, Brüche übereinander, „?“ als Antwortkasten.
+    // Liefert den belegten Bereich {x1, y1} (für den Bildausschnitt).
+    let ausmass = { x1: ZELLE * 8, y1: ZELLE * 2.5 }, antwortKasten = null;
+    function zeichneAufgabe(ctx, x, w) {
+      const blau = "#1c3d8f", schrift = (px, gew = 600) => `${gew} ${px}px ui-rounded, "Comic Sans MS", system-ui`;
+      let zeile = 1, maxX = 0;
+      if (x.satz) {
+        ctx.fillStyle = "#222"; ctx.font = schrift(22, 500); ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        const woerter = x.satz.split(" "); let akt = "", y = ZELLE * 0.5 + ZELLE * 0.5;
+        const breit = Math.min(w - ZELLE * 2, ZELLE * 18);
+        for (const wort of woerter) {
+          if (ctx.measureText(akt + " " + wort).width > breit && akt) { ctx.fillText(akt, ZELLE, y); maxX = Math.max(maxX, ZELLE + ctx.measureText(akt).width); akt = wort; y += ZELLE; }
+          else akt = akt ? akt + " " + wort : wort;
+        }
+        ctx.fillText(akt, ZELLE, y); maxX = Math.max(maxX, ZELLE + ctx.measureText(akt).width);
+        zeile = Math.round((y + ZELLE * 0.5) / ZELLE) + 1;
+      }
+      const mitte = ZELLE * (zeile + 0.5);
+      let spalte = 1;
+      const kasten = (sp, breite, yMitte, hoehe) => {
+        if (!antwortKasten) antwortKasten = { x: sp * ZELLE, y: yMitte - hoehe / 2, w: breite * ZELLE, h: hoehe }; // für Tests
+        ctx.save(); ctx.strokeStyle = "#e8590c"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+        ctx.strokeRect(sp * ZELLE + 3, yMitte - hoehe / 2 + 3, breite * ZELLE - 6, hoehe - 6); ctx.restore();
+      };
+      const ziffern = (text, sp, yMitte, px) => { // je Zeichen ein Kästchen, Komma an die Linie davor
+        ctx.font = schrift(px); ctx.textAlign = "center"; ctx.fillStyle = blau;
+        for (const c of text) {
+          if (c === ",") { ctx.fillText(",", sp * ZELLE + 2, yMitte + px * 0.42); continue; }
+          if (c === "?") { kasten(sp, 1, yMitte, px * 1.5); sp++; continue; }
+          ctx.fillText(c, sp * ZELLE + ZELLE / 2, yMitte + 2); sp++;
+        }
+        return sp;
+      };
+      const laenge = (t) => t.replace(/,/g, "").length;
+      ctx.textBaseline = "middle";
+      for (const t of x.zeige.split(" ")) {
+        if (t === "?") { // Antwortkasten, so breit wie die Lösung (mind. 2 Kästchen)
+          const b = Math.max(2, laenge(String(x.l)) + (String(x.l).includes("/") ? -1 : 0));
+          kasten(spalte, b, mitte, ZELLE * (String(x.l).includes("/") ? 2 : 1)); spalte += b; continue;
+        }
+        const bruch = t.match(/^(\d+|\?)\/(\d+|\?)$/);
+        if (bruch) {
+          const breite = (teil) => (teil === "?" ? Math.max(1, laenge(String(x.l))) : laenge(teil));
+          const b = Math.max(breite(bruch[1]), breite(bruch[2]));
+          const oben = mitte - ZELLE * 0.5, unten = mitte + ZELLE * 0.5;
+          const setze = (teil, y) => teil === "?" ? kasten(spalte, b, y, ZELLE) : ziffern(teil, spalte + (b - laenge(teil)), y, Math.round(ZELLE * 0.62));
+          setze(bruch[1], oben); setze(bruch[2], unten);
+          ctx.strokeStyle = blau; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(spalte * ZELLE + 4, mitte); ctx.lineTo((spalte + b) * ZELLE - 4, mitte); ctx.stroke();
+          spalte += b; continue;
+        }
+        if (/^[0-9,:·=<>+\-−→≈]+$/.test(t)) { spalte = ziffern(t, spalte, mitte, Math.round(ZELLE * 0.68)); continue; }
+        // Wort/Einheit als normaler Text
+        ctx.font = schrift(Math.round(ZELLE * 0.5), 600); ctx.textAlign = "left"; ctx.fillStyle = blau;
+        ctx.fillText(t, spalte * ZELLE + 4, mitte + 2);
+        spalte += Math.ceil((ctx.measureText(t).width + 8) / ZELLE);
+      }
+      return { x1: Math.max(maxX, spalte * ZELLE), y1: mitte + ZELLE * 1.1 };
+    }
 
     const zeichneGrund = (ctx, w, hgt, fuerBild) => {
       ctx.fillStyle = "#fffdf8"; ctx.fillRect(0, 0, w, hgt);
@@ -143,15 +213,9 @@
       for (let x = 0.5; x < w; x += ZELLE) { ctx.moveTo(x, 0); ctx.lineTo(x, hgt); }
       for (let y = 0.5; y < hgt; y += ZELLE) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
       ctx.stroke();
-      // Aufgabe in die Kästchen setzen (Zeile 1, ab Spalte 1); Komma unten rechts am Kästchen davor
-      ctx.fillStyle = "#1c3d8f"; ctx.font = `600 ${Math.round(ZELLE * 0.68)}px ui-rounded, "Comic Sans MS", system-ui`;
-      ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      let spalte = 1;
-      for (const z of `${aufgabe.a} : ${aufgabe.d} =`.replace(/\s+/g, "")) {
-        if (z === ",") { ctx.fillText(",", spalte * ZELLE + 2, ZELLE * 1.5 + ZELLE * 0.28); continue; }
-        ctx.fillText(z, spalte * ZELLE + ZELLE / 2, ZELLE * 1.5 + 2);
-        spalte++;
-      }
+      antwortKasten = null;
+      ausmass = zeichneAufgabe(ctx, aufgabe, w);
+      if (blatt && antwortKasten) blatt.dataset.kasten = JSON.stringify(antwortKasten);
     };
     const strich = (ctx, s) => {
       ctx.save();
@@ -213,8 +277,8 @@
     // Hilfe: ähnliches Beispiel derselben Stufe (andere Zahlen) als Animation mit Stimme
     knopf("hilfe").onclick = () => {
       let bsp = stufe.neu();
-      for (let k = 0; k < 20 && (bsp.a === aufgabe.a || bsp.d === aufgabe.d && k < 10); k++) bsp = stufe.neu();
-      Hilfe.zeige(bsp);
+      for (let k = 0; k < 20 && (bsp.zeige === aufgabe.zeige || bsp.l === aufgabe.l || bsp.d && bsp.d === aufgabe.d && k < 10); k++) bsp = stufe.neu();
+      if (stufe.division) Hilfe.zeige(bsp); else Hilfe.schritte(stufe.titel, stufe.erklaere(bsp));
       hilfeGenutzt = true;
     };
     knopf("vollbild").onclick = () => {
@@ -226,7 +290,7 @@
     // Bild für den Server: weißes Papier + Kästchen + Aufgabe + Tinte, auf den beschriebenen Bereich zugeschnitten
     function bild() {
       const r = papier.getBoundingClientRect();
-      let x0 = ZELLE * 0.5, y0 = ZELLE * 0.5, x1 = ZELLE * (String(aufgabe.a).length + String(aufgabe.d).length + 4), y1 = ZELLE * 2.5;
+      let x0 = ZELLE * 0.5, y0 = ZELLE * 0.2, x1 = ausmass.x1, y1 = ausmass.y1;
       for (const s of striche) if (!s.radierer) for (const [x, y] of s.punkte) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
       x0 = Math.max(0, x0 - ZELLE); y0 = Math.max(0, y0 - ZELLE / 2); x1 = Math.min(r.width, x1 + ZELLE); y1 = Math.min(r.height, y1 + ZELLE);
       const voll = document.createElement("canvas");
@@ -250,21 +314,23 @@
     const weiter = (ok, q = "ki") => { window.removeEventListener("resize", beiGroesse); fertig(ok, q); };
 
     knopf("fertig").onclick = async () => {
-      if (!striche.some((s) => !s.radierer)) return zeige("nein", `<div class="gross">Schreib zuerst dein Ergebnis hinter das =</div>`, [["OK", () => ergebnis.classList.remove("zeigen"), true]]);
+      if (!striche.some((s) => !s.radierer)) return zeige("nein", `<div class="gross">Schreib zuerst dein Ergebnis auf</div>`, [["OK", () => ergebnis.classList.remove("zeigen"), true]]);
       knopf("fertig").disabled = true;
       zeige("", `<div class="gross">Ich schaue mir dein Ergebnis an …</div><div class="muted">einen Moment</div>`, []);
       const t0 = performance.now();
-      const r = await Fortschritt.pruefeBild({ aufgabe: `${aufgabe.a} : ${aufgabe.d}`, loesung: aufgabe.l, bild: bild() });
+      // Aufgabentext für das Bild-Modell (Bruch a/b, ? = Antwortfeld)
+      const aufgText = (aufgabe.satz ? aufgabe.satz + " – " : "") + aufgabe.zeige.replace(/ =$/, "").replace(/·/g, "mal");
+      const r = await Fortschritt.pruefeBild({ aufgabe: aufgText, loesung: aufgabe.l, bild: bild() });
       knopf("fertig").disabled = false;
       if (!r || r.fehler) {
         // keine Prüfung möglich: selbst vergleichen
-        return zeige("", `<div class="gross">Richtig ist: ${esc(aufgabe.a)} : ${aufgabe.d} = ${esc(aufgabe.l)}</div>
+        return zeige("", `<div class="gross">Richtig ist: ${esc(aufgabe.l)}</div>
           <div class="muted">${r && r.fehler ? "Die Handschrift-Prüfung ist noch nicht eingerichtet." : Fortschritt.angemeldet() ? "Keine Verbindung zum Server." : "Als Gast prüfst du selbst."} Hattest du das?</div>`,
           [["👍 Ja, richtig", () => weiter(true, "selbst"), true], ["👎 Nein", () => weiter(false, "selbst")]]);
       }
       const ms = Math.round(performance.now() - t0);
       if (!r.gelesen || r.gelesen.includes("?")) {
-        return zeige("nein", `<div class="gross">Ich kann dein Ergebnis nicht gut lesen.</div><div>${r.gelesen ? `Ich lese: <b>${esc(r.gelesen)}</b>. ` : ""}Schreib es bitte deutlich hinter das = und tippe nochmal auf Fertig.</div>`,
+        return zeige("nein", `<div class="gross">Ich kann dein Ergebnis nicht gut lesen.</div><div>${r.gelesen ? `Ich lese: <b>${esc(r.gelesen)}</b>. ` : ""}Schreib es bitte deutlich in das Kästchen bzw. hinter das = und tippe nochmal auf Fertig.</div>`,
           [["OK", () => ergebnis.classList.remove("zeigen"), true]]);
       }
       const weg = r.rechenweg_ok === false && r.hinweis ? `<div style="margin-top:6px">✏️ ${esc(r.hinweis)}</div>` : "";

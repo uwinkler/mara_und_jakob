@@ -71,6 +71,7 @@
     const naechste = () => {
       if (i >= RUNDE) return ende();
       oeffneBlatt(aufgaben[i], i + 1, {
+        stufe,
         abbrechen: () => { melde(true); start(); },
         fertig: (ok) => {
           const key = `div:${aufgaben[i].a}:${aufgaben[i].d}`;
@@ -103,7 +104,7 @@
   function schliesseBlatt() { if (blatt) { blatt.remove(); blatt = null; } }
   const ZELLE = 44; // Kästchengröße in CSS-Pixeln
 
-  function oeffneBlatt(aufgabe, nr, { abbrechen, fertig }) {
+  function oeffneBlatt(aufgabe, nr, { abbrechen, fertig, stufe }) {
     schliesseBlatt();
     blatt = h(`<div class="blatt">
       <div class="werkzeug">
@@ -114,6 +115,7 @@
         <button id="zurueck" title="Rückgängig">↶</button>
         <button id="leeren" title="Alles löschen">🗑</button>
         <span class="luecke"></span>
+        <button id="hilfe" title="So geht's">💡 Hilfe</button>
         <button id="vollbild" title="Vollbild">⛶</button>
         <button id="fertig" class="fertig">✓ Fertig</button>
       </div>
@@ -125,7 +127,7 @@
     const papier = blatt.querySelector(".papier"), grund = blatt.querySelector(".grund"), tinte = blatt.querySelector(".tinte");
     const ergebnis = blatt.querySelector(".ergebnis");
     const striche = []; // {radierer, punkte: [[x,y,breite]]}
-    let werkzeug = "stift", stiftGesehen = false, aktiv = null;
+    let werkzeug = "stift", stiftGesehen = false, aktiv = null, hilfeGenutzt = false;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
 
     const zeichneGrund = (ctx, w, hgt, fuerBild) => {
@@ -202,6 +204,13 @@
     knopf("zurueck").onclick = () => { striche.pop(); neuZeichnen(); };
     knopf("leeren").onclick = () => { striche.length = 0; neuZeichnen(); ergebnis.classList.remove("zeigen"); };
     knopf("zu").onclick = () => { window.removeEventListener("resize", beiGroesse); abbrechen(); };
+    // Hilfe: ähnliches Beispiel derselben Stufe (andere Zahlen) als Animation mit Stimme
+    knopf("hilfe").onclick = () => {
+      let bsp = stufe.neu();
+      for (let k = 0; k < 20 && (bsp.a === aufgabe.a || bsp.d === aufgabe.d && k < 10); k++) bsp = stufe.neu();
+      Hilfe.zeige(bsp);
+      hilfeGenutzt = true;
+    };
     knopf("vollbild").onclick = () => {
       const d = document.documentElement;
       if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);

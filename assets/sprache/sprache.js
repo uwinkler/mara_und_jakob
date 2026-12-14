@@ -130,6 +130,22 @@
     return bereit;
   };
 
+  // Nur vorlesen (ohne Mikrofon und Spracherkennung), z. B. für Erklär-Animationen.
+  // Ebenfalls im Tipp-Handler aufrufen.
+  S.starteVorlesen = (onFortschritt = () => {}) => {
+    if (bereit) return bereit;
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume();
+    if (synth) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; synth.speak(u); } catch (e) {} }
+    bereit = (async () => {
+      zustand("laedt");
+      if (!nutztGeraet("de")) await S.ladeSprache("de", onFortschritt);
+      zustand("bereit");
+    })();
+    bereit.catch(() => { bereit = null; });
+    return bereit;
+  };
+
   // ---------- Mikrofon: AudioWorklet sammelt Proben ----------
   const WORKLET = `
     class Sammler extends AudioWorkletProcessor {
@@ -165,7 +181,7 @@
     if (!ctx) return;
     if (ctx.state !== "running") { try { await Promise.race([ctx.resume(), pause(1500)]); } catch (e) {} }
     const spur = mikro && mikro.getAudioTracks()[0];
-    if (!spur || spur.readyState === "ended") {
+    if (mikro && (!spur || spur.readyState === "ended")) {
       try {
         mikro = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
         if (mikroQuelle) mikroQuelle.disconnect();

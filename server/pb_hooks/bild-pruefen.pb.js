@@ -22,8 +22,8 @@ routerAdd("POST", "/api/lernen/bild-pruefen", (e) => {
     "Du siehst das Rechenblatt eines Kindes der 6. Klasse: kariertes Papier, oben die gedruckte Aufgabe (schriftliche Division), darunter handschriftlich mit Stift gerechnet.",
     "1. Lies das Ergebnis ab, das das Kind hinter das Gleichheitszeichen geschrieben hat – genau so, wie es dasteht (Ziffern und Komma, z. B. 3,1). Rate nicht und rechne nicht selbst: wenn eine Ziffer unleserlich ist, schreibe ? an ihre Stelle. Wenn kein Ergebnis dasteht, gib leer zurück.",
     "2. Schau dir den Rechenweg darunter an (Subtraktionen, heruntergeholte Ziffern). rechenweg_ok: true, wenn er stimmt; false, wenn ein Fehler drin ist; null, wenn kein Rechenweg zu sehen ist.",
-    "3. hinweis: wenn etwas falsch ist, beschreibe in einem kurzen Satz, wo der Fehler steckt (z. B. „Beim zweiten Schritt: 15 minus 15 ist 0, nicht 1.“). Sonst leer.",
-    "4. rueckmeldung: ein bis zwei kurze, freundliche Sätze an das Kind (duzen), die vorgelesen werden. Nicht übertreiben, keine Emojis.",
+    "3. hinweis: wenn etwas falsch ist, beschreibe in einem kurzen Satz, wo der Fehler steckt (z. B. „Beim zweiten Schritt: 15 minus 15 ist 0, nicht 1.“). Sonst leer. Verrate NIE das richtige Endergebnis – das Kind soll es selbst verbessern.",
+    "4. rueckmeldung: ein bis zwei kurze, freundliche Sätze an das Kind (duzen), die vorgelesen werden. Nicht übertreiben, keine Emojis, und auch hier nicht das richtige Endergebnis nennen.",
   ].join("\n");
   const schema = {
     type: "object",

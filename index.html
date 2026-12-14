@@ -26,11 +26,12 @@
 
   <h2>Mathe</h2>
   <div class="grid">
-    <div class="card tile soon">
-      <div class="emoji">➗</div>
-      <h3>Brüche &amp; Dezimalzahlen</h3>
-      <span class="badge">kommt bald</span>
-    </div>
+    <a class="card tile" href="rechnen/">
+      <div class="emoji">✏️</div>
+      <h3>Schriftlich dividieren</h3>
+      <div class="muted small">Mit dem Stift auf Kästchenpapier rechnen – das Spiel liest dein Ergebnis.</div>
+      <p class="small" id="stand-rechnen"></p>
+    </a>
   </div>
 
   <h2>Englisch</h2>
@@ -47,7 +48,7 @@
 </main>
 <script src="assets/fortschritt.js"></script>
 <script>
-  const SPIELE = ["maschinen", "englisch"];
+  const SPIELE = ["maschinen", "englisch", "rechnen"];
   const zeigeStand = () => SPIELE.forEach((spiel) => {
     const s = Fortschritt.laden(spiel);
     const sterne = Object.values(s.sterne || {}).reduce((a, b) => a + b, 0);

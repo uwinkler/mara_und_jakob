@@ -7,6 +7,7 @@
 //   Fortschritt.speichern(spiel, stand) -> speichert lokal und schickt es an den Server
 //   Fortschritt.sync(spiel, neuZeichnen)-> holt den Serverstand; ruft neuZeichnen(), wenn er neuer war
 //   Fortschritt.pruefe({frage, loesung, antwort, optionen}) -> Urteil von Haiku oder null
+//   Fortschritt.pruefeBild({aufgabe, loesung, bild}) -> Handschrift-Prüfung oder null
 //   Fortschritt.spielerWahl(el, onChange)
 (function () {
   const API = "https://lernen.juliejulie.duckdns.org/api";
@@ -139,6 +140,24 @@
         });
         clearTimeout(t);
         return res.ok ? await res.json() : null;
+      } catch (e) { return null; }
+    },
+
+    // Foto eines Rechenblatts prüfen lassen (Handschrift, Bild-Modell über OpenRouter).
+    // -> {gelesen, richtig, rechenweg_ok, hinweis, rueckmeldung} | {fehler} | null (Gast/offline)
+    async pruefeBild({ aufgabe, loesung, bild }) {
+      const name = this.spieler();
+      if (!this.angemeldet(name)) return null;
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 45000);
+        const res = await fetch(API + "/lernen/bild-pruefen", {
+          method: "POST", signal: ctrl.signal,
+          headers: { "Content-Type": "application/json", Authorization: konto(name).token },
+          body: JSON.stringify({ aufgabe, loesung, bild }),
+        });
+        clearTimeout(t);
+        return res.ok ? await res.json() : { fehler: res.status === 503 ? "nicht eingerichtet" : "HTTP " + res.status };
       } catch (e) { return null; }
     },
 

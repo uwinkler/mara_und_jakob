@@ -1,21 +1,20 @@
 /// <reference path="../pb_data/types.d.ts" />
-// Prüft eine gesprochene Antwort mit Claude Haiku (Sprachmodus der Lernspiele).
+// Prüft eine gesprochene Antwort mit einem KI-Modell (Sprachmodus der Lernspiele).
 // Liegt auf julie unter /root/lernspiele/pb_hooks/ (Vorlage: server/pb_hooks/ im Repo).
 //
 // POST /api/lernen/pruefen   (nur angemeldete Kinder)
 //   { frage, loesung, antwort, optionen?: [{id, text}], fach?: "technik"|"englisch" }
 // -> { urteil: "richtig"|"teilweise"|"falsch"|"unklar", gewaehlt: "<option-id>"|"", rueckmeldung }
 //
-// An Anthropic gehen nur Frage, Musterlösung, Antwortmöglichkeiten und der erkannte
-// Text – kein Name, keine Kennung. Der Prompt steht hier fest; der Browser kann ihn
-// nicht ändern. Ohne ANTHROPIC_API_KEY antwortet die Route mit 503, das Spiel fällt
-// dann auf Selbstbewertung zurück.
+// An die KI gehen nur Frage, Musterlösung, Antwortmöglichkeiten und der erkannte Text –
+// kein Name, keine Kennung. Der Prompt steht hier fest; der Browser kann ihn nicht ändern.
+// Modell und Schlüssel: siehe ki.js (OpenRouter bevorzugt, sonst Anthropic direkt).
+// Ohne Schlüssel antwortet die Route mit 503, das Spiel fällt dann auf Selbstbewertung zurück.
 //
 // Hinweis: PocketBase führt Handler isoliert aus – alles muss innerhalb der Funktion stehen.
-// Die JSVM hat kein npm, deshalb roher HTTP-Aufruf der Messages-API statt SDK.
 routerAdd("POST", "/api/lernen/pruefen", (e) => {
-  const key = $os.getenv("ANTHROPIC_API_KEY");
-  if (!key) return e.json(503, { fehler: "keine Prüfung eingerichtet" });
+  const ki = require(`${__hooks}/ki.js`);
+  if (!ki.eingerichtet()) return e.json(503, { fehler: "keine Prüfung eingerichtet" });
 
   const body = e.requestInfo().body || {};
   const kurz = (s, n) => String(s == null ? "" : s).slice(0, n);
@@ -61,43 +60,16 @@ routerAdd("POST", "/api/lernen/pruefen", (e) => {
     additionalProperties: false,
   };
 
-  let res;
+  let out;
   try {
-    res = $http.send({
-      url: "https://api.anthropic.com/v1/messages",
-      method: "POST",
-      timeout: 20,
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": key,
-        "anthropic-version": "2026-10-21",
-      },
-      body: JSON.stringify({
-        model: "claude-haiku-5-5",
-        max_tokens: 1024,
-        output_config: { effort: "low", format: { type: "json_schema", schema: schema } },
-        system: system,
-        messages: [{ role: "user", content: daten }],
-      }),
-    });
+    out = ki.frage({ system: system, text: daten, schema: schema, art: "text" });
   } catch (err) {
-    return e.json(502, { fehler: "Prüfung nicht erreichbar" });
-  }
-  if (res.statusCode !== 200) {
-    console.log("pruefen: Anthropic HTTP " + res.statusCode + " " + JSON.stringify(res.json));
+    console.log("pruefen: " + err);
     return e.json(502, { fehler: "Prüfung fehlgeschlagen" });
   }
-  const msg = res.json || {};
-  if (msg.stop_reason === "refusal") return e.json(502, { fehler: "Prüfung abgelehnt" });
-  const block = (msg.content || []).find((b) => b.type === "text");
-  try {
-    const out = JSON.parse(block.text);
-    return e.json(200, {
-      urteil: out.urteil,
-      gewaehlt: optionen.some((o) => o.id === out.gewaehlt) ? out.gewaehlt : "",
-      rueckmeldung: kurz(out.rueckmeldung, 400),
-    });
-  } catch (err) {
-    return e.json(502, { fehler: "Antwort unlesbar" });
-  }
+  return e.json(200, {
+    urteil: ["richtig", "teilweise", "falsch", "unklar"].includes(out.urteil) ? out.urteil : "unklar",
+    gewaehlt: optionen.some((o) => o.id === out.gewaehlt) ? out.gewaehlt : "",
+    rueckmeldung: kurz(out.rueckmeldung, 400),
+  });
 }, $apis.requireAuth("kinder"), $apis.bodyLimit(8192));

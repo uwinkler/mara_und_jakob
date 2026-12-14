@@ -43,6 +43,12 @@ Die Seite zeigt je Kind: zuletzt aktiv / „spielt gerade“, Runden und Zeit he
 Sterne und Trefferquote je Modus, Lernkartei-Fächer, die häufigsten Fehler und die letzten Runden. Sie aktualisiert sich jede Minute.
 Kinder sehen nur ihre eigenen Daten; nur das Eltern-Konto darf beide lesen, ändern darf es nichts.
 
+## Schriftlich dividieren mit Stift (`rechnen/`, Prototyp, Branch `sprache`)
+
+Vollbild-Kästchenpapier fürs iPad (Apple Pencil; sobald ein Stift benutzt wurde, zählen Finger/Handballen nicht). 3 Stufen (ohne Komma, mit Komma, Nullen anhängen), je 5 Aufgaben aus einem Generator. „✓ Fertig“ schickt ein zugeschnittenes JPEG (~15 KB) an `POST /api/lernen/bild-pruefen`: ein Bild-Modell über OpenRouter liest das Ergebnis und den Rechenweg (`server/pb_hooks/bild-pruefen.pb.js`), **ob es stimmt, rechnet der Server selbst nach**. Ohne Schlüssel oder als Gast: Lösung zeigen, Kind bewertet selbst.
+
+KI-Zugang für alle Prüfungen: `server/pb_hooks/ki.js` – `OPENROUTER_API_KEY` in `/root/lernspiele/.env` (Bild: `LERNEN_BILD_MODELLE`, Standard `google/gemini-3.8-flash,anthropic/claude-haiku-5.5`; Text: `LERNEN_TEXT_MODELLE`, Standard `anthropic/claude-haiku-5.5`), sonst `ANTHROPIC_API_KEY` (nur Text).
+
 ## Englisch-Vokabeln (`englisch/`, Branch `sprache`)
 
 Unit 1 (Klasse 6): 76 Wörter und 36 unregelmäßige Verben in `englisch/vokabeln.js` – Wortschatz wie im Lehrbuch, die Beispielsätze sind selbst geschrieben (keine Verlagsinhalte auf der Seite). Modi: Deutsch → Englisch, Englisch → Deutsch, unregelmäßige Verben; Tippen (4 Möglichkeiten) oder Sprache. Englische Wörter liest eine englische Stimme (im Text als «…» markiert), gesprochene englische Antworten erkennt Whisper mit `language: english`. Kurze Wörter verhört Whisper öfter – das Spiel nimmt dann die klanglich nächste der vier Möglichkeiten, wenn sie klar vorn liegt.

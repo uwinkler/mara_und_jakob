@@ -26,6 +26,7 @@ self.onmessage = (ev) => {
         piper.speakerId = n.nr;
       } else if (n.typ === "sprich") {
         const t0 = performance.now();
+        piper.tempoFaktor = n.langsam || 1; // > 1 = langsamer
         const wav = await (await piper.predict(n.text)).arrayBuffer();
         postMessage({ typ: "ton", id: n.id, wav, ms: performance.now() - t0 }, [wav]);
       }

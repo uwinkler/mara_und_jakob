@@ -113,7 +113,9 @@
         <div class="muted small">Die Fragen werden vorgelesen und du antwortest laut – ganz ohne Tippen. Du kannst jederzeit dazwischenreden. Beim ersten Mal lädt das Spiel Stimme und Spracherkennung (ca. 150 MB), danach geht es sofort.</div>
         <div class="stimmwahl" style="${istAn ? "" : "display:none"}">
           <label class="small">Stimme: <select class="de"></select></label> <button class="chip probe" data-lang="de">▶ Probe</button>
-          ${englisch ? `<label class="small">Englisch: <select class="en"></select></label> <button class="chip probe" data-lang="en">▶ Probe</button>` : ""}
+          ${englisch ? `<label class="small">Englisch: <select class="en"></select></label> <button class="chip probe" data-lang="en">▶ Probe</button>
+          <label class="small">Englisch vorlesen: <select class="tempo">
+            <option value="doppelt">erst langsam, dann normal</option><option value="normal">einmal normal</option><option value="langsam">einmal langsam</option></select></label>` : ""}
         </div>
         <div class="small status">${fehler ? "⚠️ " + fehler : istAn && Sprache.aktiv() ? "✓ bereit" : ""}</div></div>
     </div>`);
@@ -134,7 +136,12 @@
           .catch((e) => { status.textContent = "⚠️ " + e.message; });
       };
     });
-    el.querySelectorAll("select").forEach((sel) => {
+    const tempoSel = el.querySelector("select.tempo");
+    if (tempoSel) {
+      tempoSel.value = Sprache.englischTempo();
+      tempoSel.onchange = () => { Sprache.setzeEnglischTempo(tempoSel.value); if (Sprache.aktiv()) sagProbe("en"); };
+    }
+    el.querySelectorAll("select.de, select.en").forEach((sel) => {
       sel.onchange = () => {
         const lang = sel.classList.contains("en") ? "en" : "de";
         const st = (lang === "en" ? Sprache.stimmenEn : Sprache.stimmen).find((x) => x.id === sel.value);

@@ -226,14 +226,14 @@
   }
   S.ladeSprache = (lang, fortschritt) => (sprecher[lang] ? sprecher[lang].bereit : stimmeLaden((d, g, t) => fortschritt && fortschritt(t ? g / t : 0), lang));
 
-  function ton({ t, lang }) {
-    const key = lang + ":" + t;
+  function ton({ t, lang, langsam = 1 }) {
+    const key = lang + ":" + langsam + ":" + t;
     if (!tonCache.has(key)) {
       const p = (async () => {
         await bereit; // erst wenn der Start fertig ist (sonst entstehen zwei Sprecher)
         await S.ladeSprache(lang);
         const id = naechsteId++;
-        const n = await new Promise((ok) => { tonWartend.set(id, ok); sprecher[lang].worker.postMessage({ typ: "sprich", id, text: t }); });
+        const n = await new Promise((ok) => { tonWartend.set(id, ok); sprecher[lang].worker.postMessage({ typ: "sprich", id, text: t, langsam }); });
         if (n.typ === "fehler") throw new Error(n.text);
         messung.sprechenMs = Math.round(n.ms);
         return ctx.decodeAudioData(n.wav);
@@ -246,7 +246,17 @@
   }
 
   // In Sätze teilen (der erste klingt schon, während der nächste entsteht); «…» = Englisch
-  const saetze = (text) => String(text || "").split(/(«[^»]*»)/).flatMap((stueck) => {
+  // Englisch vorlesen: "doppelt" = erst langsam, dann normal (Standard) · "normal" · "langsam"
+  const LANGSAM = 1.6; // Piper length_scale-Faktor
+  let ENGLISCH_TEMPO = gemerkt("muj:englisch_tempo") || "doppelt";
+  S.englischTempo = () => ENGLISCH_TEMPO;
+  S.setzeEnglischTempo = (m) => { ENGLISCH_TEMPO = m; try { localStorage.setItem("muj:englisch_tempo", m); } catch (e) {} };
+  const tempo = (teil) => teil.lang !== "en" ? [teil]
+    : ENGLISCH_TEMPO === "normal" ? [teil]
+    : ENGLISCH_TEMPO === "langsam" ? [{ ...teil, langsam: LANGSAM }]
+    : [{ ...teil, langsam: LANGSAM }, teil];
+  const saetze = (text) => saetzeEinfach(text).flatMap(tempo);
+  const saetzeEinfach = (text) => String(text || "").split(/(«[^»]*»)/).flatMap((stueck) => {
     const lang = stueck.startsWith("«") ? "en" : "de";
     const t = S.sprechbar(stueck.replace(/[«»]/g, ""));
     return (t.match(/[^.!?]+[.!?]*/g) || []).map((x) => x.trim()).filter((x) => /\w/.test(x)).map((x) => ({ t: x, lang }));
@@ -281,6 +291,7 @@
     const u = new SpeechSynthesisUtterance(t);
     u.voice = synth.getVoices().find((v) => v.name === name) || null;
     u.lang = lang === "en" ? "en-GB" : "de-DE";
+    if (arguments[0].langsam > 1) u.rate = 0.65;
     let fertig;
     const p = new Promise((ok) => {
       const notfall = setTimeout(ok, t.length * 150 + 4000);

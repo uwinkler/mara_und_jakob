@@ -387,7 +387,7 @@ predictChunk_fn = async function(text) {
   });
   const speakerId = this.speakerId || 0; // angepasst: Sprecher wählbar (mehrsprecher-Modelle)
   const noiseScale = __privateGet(this, _modelConfig).inference.noise_scale;
-  const lengthScale = __privateGet(this, _modelConfig).inference.length_scale;
+  const lengthScale = __privateGet(this, _modelConfig).inference.length_scale * (this.tempoFaktor || 1); // angepasst: langsamer sprechen
   const noiseW = __privateGet(this, _modelConfig).inference.noise_w;
   const session = __privateGet(this, _ortSession);
   const feeds = {

@@ -149,7 +149,7 @@
     // Aufgabe aufs Kästchenpapier setzen: Sachtext oben (über die Breite umbrochen), darunter die
     // Rechenzeile – Ziffern je Kästchen, Komma an die Linie, Brüche übereinander, „?“ als Antwortkasten.
     // Liefert den belegten Bereich {x1, y1} (für den Bildausschnitt).
-    let ausmass = { x1: ZELLE * 8, y1: ZELLE * 2.5 };
+    let ausmass = { x1: ZELLE * 8, y1: ZELLE * 2.5 }, antwortKasten = null;
     function zeichneAufgabe(ctx, x, w) {
       const blau = "#1c3d8f", schrift = (px, gew = 600) => `${gew} ${px}px ui-rounded, "Comic Sans MS", system-ui`;
       let zeile = 1, maxX = 0;
@@ -167,6 +167,7 @@
       const mitte = ZELLE * (zeile + 0.5);
       let spalte = 1;
       const kasten = (sp, breite, yMitte, hoehe) => {
+        if (!antwortKasten) antwortKasten = { x: sp * ZELLE, y: yMitte - hoehe / 2, w: breite * ZELLE, h: hoehe }; // für Tests
         ctx.save(); ctx.strokeStyle = "#e8590c"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
         ctx.strokeRect(sp * ZELLE + 3, yMitte - hoehe / 2 + 3, breite * ZELLE - 6, hoehe - 6); ctx.restore();
       };
@@ -212,7 +213,9 @@
       for (let x = 0.5; x < w; x += ZELLE) { ctx.moveTo(x, 0); ctx.lineTo(x, hgt); }
       for (let y = 0.5; y < hgt; y += ZELLE) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
       ctx.stroke();
+      antwortKasten = null;
       ausmass = zeichneAufgabe(ctx, aufgabe, w);
+      if (blatt && antwortKasten) blatt.dataset.kasten = JSON.stringify(antwortKasten);
     };
     const strich = (ctx, s) => {
       ctx.save();

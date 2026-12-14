@@ -169,5 +169,51 @@
     abspielen();
   }
 
-  window.Hilfe = { zeige, plane };
+  // ---------- Allgemeine Erklärung: Mathe-Zeilen erscheinen nacheinander, die Stimme erklärt ----------
+  //   schritte: [{ text, zeile, fertig? }] – zeile wie in aufgaben.js („3/4 = 75/100“, Brüche a/b)
+  const zeileHtml = (z) => String(z).split(" ").map((t) => {
+    const b = t.match(/^(\d+|\?)\/(\d+|\?)$/);
+    if (b) return `<span class="hbr"><span>${b[1]}</span><span>${b[2]}</span></span>`;
+    if (t === "?") return `<span class="hfrage">?</span>`;
+    return `<span>${t.replace(/</g, "&lt;")}</span>`;
+  }).join(" ");
+  async function schritte(titel, liste) {
+    const el = h(`<div class="hilfe">
+      <div class="hkopf"><b>💡 So geht's: ${titel}</b><span class="hlade muted small"></span><span style="flex:1"></span>
+        <button class="hpause">⏸</button><button class="hnochmal">↻ Nochmal</button><button class="hzu">✕</button></div>
+      <div class="hbuehne"><div class="htafel"></div></div>
+      <div class="huntertitel"></div>
+    </div>`);
+    document.body.append(el);
+    const tafel = el.querySelector(".htafel"), untertitel = el.querySelector(".huntertitel"), lade = el.querySelector(".hlade");
+    let lauf = 0, pausiert = false, stimme = false;
+    el.querySelector(".hzu").onclick = () => { lauf++; if (window.Sprache) Sprache.stopp(); el.remove(); };
+    el.querySelector(".hnochmal").onclick = () => { if (window.Sprache) Sprache.stopp(); abspielen(); };
+    const pk = el.querySelector(".hpause");
+    pk.onclick = () => { pausiert = !pausiert; pk.textContent = pausiert ? "▶" : "⏸"; if (pausiert && window.Sprache) Sprache.stopp(); };
+    if (window.Sprache) {
+      lade.textContent = "Stimme lädt …";
+      const p = Sprache.aktiv() ? Promise.resolve() : Sprache.starteVorlesen((f) => { lade.textContent = `Stimme lädt … ${Math.round(f * 100)} %`; });
+      p.then(() => { stimme = true; lade.textContent = ""; }).catch(() => { lade.textContent = "(ohne Stimme)"; });
+      await Promise.race([p, warte(15000)]);
+    }
+    async function abspielen() {
+      const meine = ++lauf;
+      tafel.innerHTML = "";
+      if (stimme) liste.forEach((s) => Sprache.vorbereiten(s.text));
+      for (const s of liste) {
+        while (pausiert && meine === lauf) await warte(200);
+        if (meine !== lauf) return;
+        tafel.querySelectorAll(".hzeile").forEach((z) => z.classList.remove("aktiv"));
+        const z = h(`<div class="hzeile aktiv neu${s.fertig ? " fertig" : ""}">${zeileHtml(s.zeile)}</div>`);
+        tafel.append(z);
+        untertitel.textContent = s.text;
+        if (stimme) await Sprache.sprich(s.text); else await warte(900 + s.text.length * 55);
+        await warte(350);
+      }
+    }
+    abspielen();
+  }
+
+  window.Hilfe = { zeige, plane, schritte, zeileHtml };
 })();

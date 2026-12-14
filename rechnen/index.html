@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Rechnen">
-  <title>Schriftlich dividieren</title>
+  <meta name="apple-mobile-web-app-title" content="Mathe">
+  <title>Mathe mit Stift</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✏️</text></svg>">
   <link rel="stylesheet" href="../assets/style.css">
@@ -53,6 +53,15 @@
     .neu { animation: auftauchen .45s ease-out; }
     @keyframes auftauchen { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
     .huntertitel { min-height: 3.2em; padding: 12px 18px; padding-bottom: max(12px, env(safe-area-inset-bottom)); font-size: 1.25rem; background: #fff; border-top: 1px solid #eee; }
+    /* Hilfe: Tafel mit Mathe-Zeilen */
+    .htafel { position: absolute; inset: 24px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+    .hzeile { font: 600 34px ui-rounded, "Comic Sans MS", system-ui; color: #1c3d8f; padding: 6px 14px; border-radius: 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; opacity: .55; transition: opacity .3s, background .3s; }
+    .hzeile.aktiv { opacity: 1; background: #fff3bf; }
+    .hzeile.fertig { opacity: 1; background: #d3f9d8; color: #2b8a3e; }
+    .hbr { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.05; font-size: .8em; }
+    .hbr span:first-child { border-bottom: 3px solid currentColor; padding: 0 4px; }
+    .hfrage { display: inline-block; min-width: 1.2em; text-align: center; border: 2px dashed #e8590c; border-radius: 6px; color: #e8590c; }
+    .stufen + h2, main h2 { margin-top: 1.2em; }
     @media (prefers-color-scheme: dark) { .blatt .werkzeug button { color: #222; background: #fff; } }
   </style>
 </head>
@@ -62,12 +71,13 @@
     <a class="back" href="../">← Alle Spiele</a>
     <div id="spieler" class="chips"></div>
   </div>
-  <h1>✏️ Schriftlich dividieren</h1>
+  <h1>✏️ Mathe mit Stift</h1>
   <div id="app"></div>
 </main>
 <script src="../assets/fortschritt.js"></script>
 <script src="../assets/sprache/sprache.js"></script>
 <script src="../assets/tutor.js"></script>
+<script src="aufgaben.js"></script>
 <script src="hilfe.js"></script>
 <script src="spiel.js"></script>
 </body>

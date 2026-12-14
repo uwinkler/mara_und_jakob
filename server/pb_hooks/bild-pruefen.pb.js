@@ -14,14 +14,14 @@ routerAdd("POST", "/api/lernen/bild-pruefen", (e) => {
   if (!$os.getenv("OPENROUTER_API_KEY")) return e.json(503, { fehler: "keine Bildprüfung eingerichtet" });
   const body = e.requestInfo().body || {};
   const kurz = (s, n) => String(s == null ? "" : s).slice(0, n);
-  const aufgabe = kurz(body.aufgabe, 60), loesung = kurz(body.loesung, 30), bild = String(body.bild || "");
+  const aufgabe = kurz(body.aufgabe, 300), loesung = kurz(body.loesung, 30), bild = String(body.bild || "");
   if (!aufgabe || !loesung || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(bild) || bild.length > 3000000)
     return e.json(400, { fehler: "aufgabe, loesung und bild (data-URL, max. 2 MB) nötig" });
 
   const system = [
-    "Du siehst das Rechenblatt eines Kindes der 6. Klasse: kariertes Papier, oben die gedruckte Aufgabe (schriftliche Division), darunter handschriftlich mit Stift gerechnet.",
-    "1. Lies das Ergebnis ab, das das Kind hinter das Gleichheitszeichen geschrieben hat – genau so, wie es dasteht (Ziffern und Komma, z. B. 3,1). Rate nicht und rechne nicht selbst: wenn eine Ziffer unleserlich ist, schreibe ? an ihre Stelle. Wenn kein Ergebnis dasteht, gib leer zurück.",
-    "2. Schau dir den Rechenweg darunter an (Subtraktionen, heruntergeholte Ziffern). rechenweg_ok: true, wenn er stimmt; false, wenn ein Fehler drin ist; null, wenn kein Rechenweg zu sehen ist.",
+    "Du siehst das Rechenblatt eines Kindes der 6. Klasse: kariertes Papier, oben die gedruckte Aufgabe (blau), daneben und darunter handschriftlich mit Stift gerechnet.",
+    "1. Lies die Antwort ab, die das Kind geschrieben hat – im orange gestrichelten Antwortkasten oder hinter dem Gleichheitszeichen –, genau so, wie sie dasteht. Dezimalzahlen mit Komma (z. B. 3,1), Brüche als a/b (auch wenn sie übereinander mit Bruchstrich geschrieben sind, z. B. 4/5), Vergleichszeichen als <, > oder =. Einheiten wie € oder km lässt du weg. Rate nicht und rechne nicht selbst: wenn eine Ziffer unleserlich ist, schreibe ? an ihre Stelle. Wenn keine Antwort dasteht, gib leer zurück.",
+    "2. Schau dir den Rechenweg an, falls einer da ist (z. B. schriftliche Division, Nebenrechnungen). rechenweg_ok: true, wenn er stimmt; false, wenn ein Fehler drin ist; null, wenn kein Rechenweg zu sehen ist.",
     "3. hinweis: wenn etwas falsch ist, beschreibe in einem kurzen Satz, wo der Fehler steckt (z. B. „Beim zweiten Schritt: 15 minus 15 ist 0, nicht 1.“). Sonst leer. Verrate NIE das richtige Endergebnis – das Kind soll es selbst verbessern.",
     "4. rueckmeldung: ein bis zwei kurze, freundliche Sätze an das Kind (duzen), die vorgelesen werden. Nicht übertreiben, keine Emojis, und auch hier nicht das richtige Endergebnis nennen.",
   ].join("\n");
@@ -43,15 +43,20 @@ routerAdd("POST", "/api/lernen/bild-pruefen", (e) => {
     console.log("bild-pruefen: " + err);
     return e.json(502, { fehler: "Bildprüfung fehlgeschlagen" });
   }
-  // selbst nachrechnen: "3,10" == "3,1", "03,1" == "3,1"
-  const zahl = (t) => { const s = String(t).replace(/\s/g, "").replace(".", ","); return /^\d+(,\d+)?$/.test(s) ? parseFloat(s.replace(",", ".")) : NaN; };
-  const gelesen = kurz(out.gelesen, 30).replace(/\s/g, "");
-  const richtig = !isNaN(zahl(gelesen)) && Math.abs(zahl(gelesen) - zahl(loesung)) < 1e-9;
+  // selbst nachrechnen: Zahlen nach Wert ("3,10" == "3,1", "13,5 €" == "13,5"),
+  // Brüche und Vergleichszeichen genau (beim Kürzen zählt nur der vollständig gekürzte Bruch)
+  const glatt = (t) => String(t).replace(/\s/g, "").replace(/\./g, ",").replace(/[÷]/g, "/");
+  const zahl = (t) => { const s = glatt(t).replace(/^[^0-9]+/, "").replace(/[^0-9]+$/, ""); return /^\d+(,\d+)?$/.test(s) ? parseFloat(s.replace(",", ".")) : NaN; };
+  const gelesen = glatt(kurz(out.gelesen, 30));
+  let richtig;
+  if (/^[<>=]$/.test(loesung) || loesung.includes("/")) richtig = gelesen === glatt(loesung);
+  else richtig = !isNaN(zahl(gelesen)) && Math.abs(zahl(gelesen) - zahl(loesung)) < 1e-9;
   // Sicherung: Hinweis und Rückmeldung dürfen bei falschem Ergebnis die Lösung nicht verraten
   let hinweis = kurz(out.hinweis, 300), rueck = kurz(out.rueckmeldung, 300);
   if (!richtig) {
     const loes = String(loesung).replace(".", ","), loesPunkt = loes.replace(",", ".");
-    const verraet = (t) => t.includes(loes) || t.includes(loesPunkt);
+    // Vergleichszeichen kommen in normalen Sätzen nicht vor – nur Zahlen/Brüche prüfen
+    const verraet = (t) => !/^[<>=]$/.test(loes) && (t.includes(loes) || t.includes(loesPunkt));
     if (verraet(hinweis)) hinweis = "Rechne den letzten Schritt noch einmal genau nach.";
     if (verraet(rueck)) rueck = "Das stimmt noch nicht ganz. Schau dir deinen Rechenweg noch einmal an.";
   }

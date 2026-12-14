@@ -69,7 +69,9 @@
   const SPIELE = {
     maschinen: { name: "⚙️ Maschinen-Detektiv", modi: { sortieren: "Maschinen sortieren", richtigfalsch: "Stimmt das?", elemente: "Funktionselemente", karten: "Lernkarten" } },
     englisch: { name: "🇬🇧 Englisch-Vokabeln", modi: { "de-en": "Deutsch → Englisch", "en-de": "Englisch → Deutsch", verben: "Unregelmäßige Verben" } },
-    rechnen: { name: "✏️ Schriftlich dividieren", modi: { "division-1": "Ohne Komma", "division-2": "Mit Komma", "division-3": "Nullen anhängen" } },
+    rechnen: { name: "✏️ Mathe mit Stift", modi: { "division-1": "Dividieren ohne Komma", "division-2": "Dividieren mit Komma", "division-3": "Dividieren: Nullen anhängen",
+      "mult-komma": "Mal mit Komma", "div-komma": "Geteilt durch Kommazahl", kuerzen: "Kürzen", erweitern: "Erweitern", "bruch-dezimal": "Bruch → Dezimalzahl",
+      "dezimal-bruch": "Dezimalzahl → Bruch", vergleichen: "Vergleichen", anteil: "Anteile", dreisatz: "Dreisatz", antiproportional: "Dreisatz (antiproportional)" } },
   };
   const modusName = (s) => ((SPIELE[s.spiel] || {}).modi || {})[s.modus] || s.modus;
 
@@ -142,6 +144,7 @@
     if (art === "karte") return `„${name}“`;
     if (art === "verb") return `${name} (Verb)`;
     if (art === "div") { const [a, d] = rest; return `${a} : ${d}`; }
+    if (art === "auf") return rest.slice(1).join(":");
     return ["art", "rf", "el", "vok"].includes(art) ? name : key;
   }
 

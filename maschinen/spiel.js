@@ -115,7 +115,7 @@
     app.append(modi);
     // Direktlink vom Tutor: Modus markieren, ggf. Wiederholen anbieten
     const tp = Tutor.param();
-    const empf = tp.modus && MODI.findIndex((m) => m.id === tp.modus);
+    const empf = tp.modus ? MODI.findIndex((m) => m.id === tp.modus) : -1;
     if (empf >= 0) {
       const karteEl = modi.children[empf];
       karteEl.classList.add("empfohlen");

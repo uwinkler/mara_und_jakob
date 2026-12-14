@@ -137,9 +137,9 @@
     let stimme = sprachAn();
     if (stimme) Sprache.ladeSprache("en").catch(() => {}); // englische Stimme schon mal laden
     const t0 = new Date(), fehler = [], antworten = [];
-    const melde = (abgebrochen) => {
+    const melde = (abgebrochen, endgueltig = true) => {
       if (gemeldet || beantwortet === 0) return;
-      gemeldet = true;
+      if (endgueltig) gemeldet = true;
       Fortschritt.sitzung(SPIEL, {
         modus: modus.id, start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
         fragen: beantwortet, richtig: punkte, abgebrochen, fehler, sprache: gesprochen > 0, antworten,
@@ -168,6 +168,7 @@
         const ok = id === a.richtig;
         if (ok) punkte++; else fehler.push(a.key);
         antworten.push({ k: a.key, ok, q: perSprache ? "sprache" : "tippen" });
+        melde(true, false); // Zwischenstand
         beantwortet++;
         if (perSprache) gesprochen++;
         merke(a.key, ok);

@@ -157,9 +157,9 @@
     let i = 0, punkte = 0, beantwortet = 0, gemeldet = false, gesprochen = 0;
     let stimme = sprachAn();
     const t0 = new Date(), fehler = [], antworten = [];
-    const melde = (abgebrochen) => {
+    const melde = (abgebrochen, endgueltig = true) => {
       if (gemeldet || beantwortet === 0) return;
-      gemeldet = true;
+      if (endgueltig) gemeldet = true;
       Fortschritt.sitzung(SPIEL, {
         modus: modus.id, start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
         fragen: beantwortet, richtig: punkte, abgebrochen, fehler, sprache: gesprochen > 0, antworten,
@@ -185,6 +185,7 @@
         const ok = o.id === a.richtig;
         if (ok) punkte++; else fehler.push(a.key);
         antworten.push({ k: a.key, ok, q: perSprache ? "sprache" : "tippen" });
+        melde(true, false); // Zwischenstand – falls das Kind einfach aufhört
         beantwortet++;
         if (perSprache) gesprochen++;
         merke(a.key, ok);
@@ -304,9 +305,9 @@
     const stapel = mische(pool).sort((a, b) => dran(a) - dran(b) || fach(a) - fach(b)).slice(0, RUNDE);
     let i = 0, gewusstZahl = 0, gemeldet = false, gesprochen = 0;
     const t0 = new Date(), fehler = [], antworten = [];
-    const melde = (abgebrochen) => {
+    const melde = (abgebrochen, endgueltig = true) => {
       if (gemeldet || i === 0) return;
-      gemeldet = true;
+      if (endgueltig) gemeldet = true;
       Fortschritt.sitzung(SPIEL, {
         modus: "karten", start: t0.toISOString(), dauer_s: Math.round((Date.now() - t0) / 1000),
         fragen: i, richtig: gewusstZahl, abgebrochen, fehler, sprache: gesprochen > 0, antworten,
@@ -343,7 +344,7 @@
         antworten.push({ k: "karte:" + k.f, ok: gewusst === true, q });
         if (perSprache) gesprochen++;
         i++;
-        if (i < stapel.length) zeige(); else { melde(false); kartenEnde(stimme); }
+        if (i < stapel.length) { melde(true, false); zeige(); } else { melde(false); kartenEnde(stimme); }
       };
       knoepfe.querySelector("#ja").onclick = () => { if (stimme) Sprache.stopp(); bewerte(true); };
       knoepfe.querySelector("#nein").onclick = () => { if (stimme) Sprache.stopp(); bewerte(false); };
